@@ -432,7 +432,7 @@ const DEFAULT_FIELDS = [
  {on:true,name:"Additional Required Materials",def:"List every subscription, software application, or other required material students must purchase or access — one item per line. Include: paid subscription services (e.g., Wall Street Journal, Bloomberg, Harvard Business Review, Capsim), specific software or digital tools students must obtain (e.g., Excel, Python, R, Tableau, SPSS; exclude standard university platforms like Canvas or CIS), and any other required items (e.g., financial calculator, lab kit, specialized equipment). Do not include textbooks or articles — those are captured in Reading Materials. Write 'None' if nothing additional is required."},
  {on:true,name:"Attendance Policy",def:"How attendance is tracked, whether it affects the grade, how many absences are allowed, and any notable exceptions process."}
 ];
-let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), ai_flag_defs: JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)), portrait_defs: JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_DEFS)), external_partner_def: JSON.parse(JSON.stringify(DEFAULT_EXTERNAL_PARTNER_DEF)), engagement_defs: JSON.parse(JSON.stringify(DEFAULT_ENGAGEMENT_DEFS)), engagement_draft: true, rows: [], queue: [] };
+let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), ai_flag_defs: JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)), portrait_defs: JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_DEFS)), external_partner_def: JSON.parse(JSON.stringify(DEFAULT_EXTERNAL_PARTNER_DEF)), engagement_defs: JSON.parse(JSON.stringify(DEFAULT_ENGAGEMENT_DEFS)), engagement_draft: true, skill_targets: {}, rows: [], queue: [] };
 let running = false, stopFlag = false, reextractSources = [];
 const _h = localStorage.getItem("sa_hiddenCols");
 let hiddenCols = new Set(_h ? JSON.parse(_h) : ["Department","Credit Hrs","Classification","Extracted"]);
@@ -491,13 +491,13 @@ function migrateRows(rows){
 }
 function persist(){
   try{
-    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:4, fields:S.fields, ai_flag_defs:S.ai_flag_defs, portrait_defs:S.portrait_defs, external_partner_def:S.external_partner_def, engagement_defs:S.engagement_defs, engagement_draft:S.engagement_draft, rows:S.rows}));
+    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:5, fields:S.fields, ai_flag_defs:S.ai_flag_defs, portrait_defs:S.portrait_defs, external_partner_def:S.external_partner_def, engagement_defs:S.engagement_defs, engagement_draft:S.engagement_draft, skill_targets:S.skill_targets, rows:S.rows}));
     document.getElementById("storageWarn").style.display = "none";
   }catch(e){
     document.getElementById("storageWarn").style.display = "block";
   }
 }
-function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.portrait_defs = migratePortraitDefs(d.portrait_defs)||S.portrait_defs; S.external_partner_def = migrateExternalPartnerDef(d.external_partner_def)||S.external_partner_def; S.engagement_defs = migrateEngagementDefs(d.engagement_defs)||S.engagement_defs; if(d.engagement_draft!==undefined) S.engagement_draft=d.engagement_draft; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
+function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.portrait_defs = migratePortraitDefs(d.portrait_defs)||S.portrait_defs; S.external_partner_def = migrateExternalPartnerDef(d.external_partner_def)||S.external_partner_def; S.engagement_defs = migrateEngagementDefs(d.engagement_defs)||S.engagement_defs; if(d.engagement_draft!==undefined) S.engagement_draft=d.engagement_draft; if(d.skill_targets && typeof d.skill_targets==='object') S.skill_targets=d.skill_targets; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
 const esc = s => String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const normalizeFlags = arr => (Array.isArray(arr)?arr:[]).map(f=>typeof f==='string'?f:(f.field||f.name||Object.keys(f)[0]||String(f)));
@@ -1242,11 +1242,38 @@ function renderSkills(){
         }).join("");
       tb.appendChild(sub);
     }
-    // Grand totals
+    // Grand totals with per-skill gap indicators
     const totals = document.createElement("tr");
     totals.style.cssText = "font-weight:600;background:#e8f5e9;border-top:2px solid #ccc";
-    totals.innerHTML = "<td>All courses ("+courses.length+")</td>"+skillList.map(skill=>`<td style="text-align:center">${courses.filter(c=>courseMap.get(c).has(skill)).length}</td>`).join("");
+    const globalThresh = parseInt(document.getElementById("gapThreshold").value)||50;
+    const totalsData = skillList.map(skill=>{
+      const count = courses.filter(c=>courseMap.get(c).has(skill)).length;
+      const pct = courses.length ? Math.round(100*count/courses.length) : 0;
+      const t = S.skill_targets[skill];
+      const hasCustom = (t!=null&&t!=="");
+      const target = hasCustom ? +t : globalThresh;
+      const isGap = pct < target;
+      return {count, pct, target, hasCustom, isGap};
+    });
+    totals.innerHTML = `<td>All courses (${courses.length})</td>`+totalsData.map((d,i)=>
+      `<td style="text-align:center;${d.isGap?'background:#fff0f0;':''}" title="${esc(skillList[i])}: ${d.pct}% · target: ${d.target}% (${d.hasCustom?'custom':'global'})${d.isGap?' ⚠ below target':''}">
+        <span style="font-size:11px;font-weight:700;color:${d.isGap?'#c62828':'#1a7f37'}">${d.pct}%</span>
+      </td>`
+    ).join("");
     tb.appendChild(totals);
+
+    // Target row (read-only in Skills Matrix — edit targets in Coverage Analysis)
+    const targetRow = document.createElement("tr");
+    targetRow.style.cssText = "background:#f0f8ff;border-top:1px solid #bcd";
+    targetRow.innerHTML = `<td style="font-size:11px;font-weight:600;color:#336;padding:5px 9px">Target <span style="font-size:10px;font-weight:normal;color:#888">(edit in Coverage)</span></td>`+
+      skillList.map(skill=>{
+        const t = S.skill_targets[skill];
+        const hasCustom = (t!=null&&t!=="");
+        const tgt = hasCustom ? +t : globalThresh;
+        const src = hasCustom ? "custom" : "global";
+        return `<td style="text-align:center;font-size:11px;padding:3px 2px"><strong>${tgt}%</strong><br><span style="color:${hasCustom?'#4477aa':'#aaa'};font-size:10px">${src}</span></td>`;
+      }).join("");
+    tb.appendChild(targetRow);
   }
 }
 document.getElementById("skillsSemFilter").oninput = renderSkills;
@@ -1754,6 +1781,7 @@ function renderCoverage(){
   const dept = deptSel.value;
   const classF4 = classSel4.value;
   const threshold = parseInt(document.getElementById("gapThreshold").value)||50;
+  const effectiveTarget = skill => { const t=S.skill_targets[skill]; return (t!=null&&t!=="") ? {value:+t,source:"custom"} : {value:threshold,source:"global"}; };
 
   const rows = S.rows.filter(r=>
     (!sem    || (r.semester+" "+r.year)===sem) &&
@@ -1784,11 +1812,12 @@ function renderCoverage(){
     skillList.forEach((skill,i)=>{
       const count = [...cm.values()].filter(skills=>skills.has(skill)).length;
       const pct = total ? Math.round(100*count/total) : 0;
-      const isGap = pct < threshold;
+      const et = effectiveTarget(skill);
+      const isGap = pct < et.value;
       if(!isGap) covered++;
       skillTotals[i].covered += count;
       skillTotals[i].total += total;
-      h += `<td class="${isGap?"gap-cell":""}" style="text-align:center" title="${d} · ${esc(skill)}: ${pct}% (${count}/${total})">${count}/${total}</td>`;
+      h += `<td class="${isGap?"gap-cell":""}" style="text-align:center" title="${d} · ${esc(skill)}: ${pct}% (${count}/${total}) · target: ${et.value}% (${et.source})">${count}/${total}</td>`;
     });
     const score = Math.round(100*covered/skillList.length);
     const scoreColor = score<33?"#c62828":score<66?"#e07a00":"#1a7f37";
@@ -1799,17 +1828,45 @@ function renderCoverage(){
     const totalsRow = document.createElement("tr");
     totalsRow.style.cssText = "font-weight:600;background:#f4f4f4;border-top:2px solid #ddd";
     let h = `<td>All Departments</td><td style="text-align:center">${[...new Set(rows.map(r=>r.course))].size}</td>`;
-    skillList.forEach((_,i)=>{
+    skillList.forEach((skill,i)=>{
       const pct = skillTotals[i].total ? Math.round(100*skillTotals[i].covered/skillTotals[i].total) : 0;
-      const isGap = pct < threshold;
+      const et = effectiveTarget(skill);
+      const isGap = pct < et.value;
       h += `<td class="${isGap?"gap-cell":""}" style="text-align:center">${pct}%</td>`;
     });
     h += `<td></td>`;
     totalsRow.innerHTML = h; tb.appendChild(totalsRow);
+
+    // Per-skill target row with editable inputs
+    const targetRow = document.createElement("tr");
+    targetRow.style.cssText = "background:#f0f8ff;border-top:2px solid #aabbcc";
+    let th = `<td style="font-size:12px;font-weight:600;color:#336;padding:5px 8px;white-space:nowrap">Per-skill<br><span style="font-size:10px;font-weight:normal;color:#666">target (%)</span></td><td style="text-align:center;font-size:11px;color:#aaa">—</td>`;
+    skillList.forEach(skill=>{
+      const et = effectiveTarget(skill);
+      const isCustom = et.source==="custom";
+      th += `<td style="text-align:center;padding:3px 2px">
+        <input type="number" class="skill-target-input" data-skill="${esc(skill)}"
+          value="${isCustom?et.value:""}" placeholder="${threshold}" min="0" max="100"
+          title="Custom target for ${esc(skill)}. Leave blank to use the global threshold."
+          style="width:46px;padding:2px 3px;font-size:11px;border:1px solid ${isCustom?'#4477aa':'#ddd'};border-radius:3px;text-align:center;background:${isCustom?'#e8f0fc':'#fff'}">
+        <div style="font-size:10px;color:${isCustom?'#4477aa':'#aaa'};margin-top:1px">${isCustom?et.value+"% (custom)":et.value+"% (global)"}</div>
+      </td>`;
+    });
+    th += `<td></td>`;
+    targetRow.innerHTML = th; tb.appendChild(targetRow);
   } else {
     tb.innerHTML = `<tr><td colspan="100" style="text-align:center;padding:32px;color:#888">${S.rows.length?"No data for selected semester.":"No syllabi extracted yet."}</td></tr>`;
   }
 }
+document.getElementById("covTable").addEventListener("change", e=>{
+  const inp = e.target;
+  if(!inp.classList.contains("skill-target-input")) return;
+  const skill = inp.dataset.skill;
+  const val = inp.value.trim();
+  if(val===""||isNaN(+val)){ delete S.skill_targets[skill]; }
+  else { S.skill_targets[skill] = Math.min(100, Math.max(0, Math.round(+val))); }
+  persist(); renderCoverage();
+});
 document.getElementById("covSkillView").onchange = renderCoverage;
 document.getElementById("covSemFilter").onchange = renderCoverage;
 document.getElementById("covDeptFilter").onchange = renderCoverage;
@@ -2029,13 +2086,16 @@ function generateReport(){
     for(const s of (r[rowField]||[])) deptCM[d].get(r.course).add(s.skill);
   }
 
+  // Per-skill effective target helper (uses custom target if set, global threshold otherwise)
+  const effTarget = sk => { const t=S.skill_targets[sk]; return (t!=null&&t!=="") ? +t : threshold; };
+
   // Count total gaps
   let totalGaps = 0;
   for(const d of depts){
     const cm = deptCM[d]; const tot = cm.size;
     for(const sk of skillList){
       const pct = tot ? Math.round(100*[...cm.values()].filter(s=>s.has(sk)).length/tot) : 0;
-      if(pct < threshold) totalGaps++;
+      if(pct < effTarget(sk)) totalGaps++;
     }
   }
 
@@ -2056,7 +2116,7 @@ function generateReport(){
       const cnt = [...cm.values()].filter(s=>s.has(sk)).length;
       const pct = tot ? Math.round(100*cnt/tot) : 0;
       const bg  = pct===0?'':pct<25?'h1':pct<50?'h2':pct<75?'h3':'h4';
-      const gap = pct<threshold;
+      const gap = pct<effTarget(sk);
       if(!gap) covered++;
       return `<td class="${bg}${gap?' gp':''}" style="text-align:center">${pct}%</td>`;
     }).join("");
@@ -2070,7 +2130,7 @@ function generateReport(){
     const cnt = [...new Set(rows.filter(r=>(r[rowField]||[]).some(s=>s.skill===sk)).map(r=>r.course))].length;
     const pct = allCourses.length ? Math.round(100*cnt/allCourses.length) : 0;
     const bg  = pct===0?'':pct<25?'h1':pct<50?'h2':pct<75?'h3':'h4';
-    return `<td class="${bg}${pct<threshold?' gp':''}" style="text-align:center;font-weight:600">${pct}%</td>`;
+    return `<td class="${bg}${pct<effTarget(sk)?' gp':''}" style="text-align:center;font-weight:600">${pct}%</td>`;
   }).join("");
 
   // Build Bloom's bars
