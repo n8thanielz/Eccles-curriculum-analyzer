@@ -65,6 +65,14 @@
   .chip-I { display:inline-block; background:#c94f00; color:#fff; border-radius:10px; padding:2px 8px; margin:1px; font-size:11px; }
   .dept-hdr td { background:#f4f4f4; font-weight:700; font-size:11px; text-transform:uppercase; letter-spacing:0.8px; color:#555; border-top:2px solid #ddd; }
   .dept-sub td { background:#fafafa; font-size:11px; color:#aaa; font-style:italic; border-bottom:2px solid #eee; }
+  details > summary { cursor:pointer; user-select:none; list-style:none; display:flex; align-items:center; gap:8px; padding:2px 0; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary .caret { font-size:11px; display:inline-block; transition:transform .15s; }
+  details[open] > summary .caret { transform:rotate(90deg); }
+  details > summary + * { margin-top:12px; }
+  .flag-val-yes { color:#1a7f37; font-weight:600; }
+  .flag-val-no  { color:#888; }
+  .flag-val-na  { color:#aaa; font-style:italic; }
 </style>
 </head>
 <body>
@@ -198,13 +206,25 @@
 
 <div class="tab" id="tab-fields">
   <div class="card">
-    <h2>Extraction fields</h2>
-    <p class="small" style="margin-bottom:10px">Each field has a name and a definition. The definition is the instruction the AI follows, so write it the way you would explain the field to a new employee. Changes apply to the next extraction run. Course number, section, semester, year, instructor, essential skills, NACE competencies, and confidence flags are always extracted and cannot be removed.</p>
-    <table id="fieldsTable"><thead><tr><th style="width:40px">On</th><th style="width:200px">Field name</th><th>Definition (what the AI looks for)</th><th style="width:60px"></th></tr></thead><tbody></tbody></table>
-    <div class="toolbar" style="margin-top:12px">
-      <button class="secondary" id="addFieldBtn">Add Field</button>
-      <button class="secondary" id="resetFieldsBtn">Restore Default Fields</button>
-    </div>
+    <details open>
+      <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">Extraction Fields</h2></summary>
+      <p class="small" style="margin-bottom:10px">Each field has a name and a definition. The definition is the instruction the AI follows, so write it the way you would explain the field to a new employee. Changes apply to the next extraction run. Course number, section, semester, year, instructor, essential skills, NACE competencies, and confidence flags are always extracted and cannot be removed.</p>
+      <table id="fieldsTable"><thead><tr><th style="width:40px">On</th><th style="width:200px">Field name</th><th>Definition (what the AI looks for)</th><th style="width:60px"></th></tr></thead><tbody></tbody></table>
+      <div class="toolbar" style="margin-top:12px">
+        <button class="secondary" id="addFieldBtn">Add Field</button>
+        <button class="secondary" id="resetFieldsBtn">Restore Default Fields</button>
+      </div>
+    </details>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <details open>
+      <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">AI Baseline Flags</h2><span class="small" style="margin-left:12px;font-weight:400">Yes/No flags extracted from every syllabus to track AI integration status</span></summary>
+      <p class="small" style="margin:12px 0 10px">Edit these definitions to change what the AI looks for. Flags apply on the next extraction run; re-extract older syllabi to backfill. The <strong>AI Behind</strong> indicator is computed automatically from flags — no separate extraction needed.</p>
+      <table id="aiFlagDefsTable"><thead><tr><th style="width:40px">On</th><th style="width:220px">Flag name</th><th>Definition (what the AI looks for)</th></tr></thead><tbody></tbody></table>
+      <div class="toolbar" style="margin-top:12px">
+        <button class="secondary" id="resetAIFlagsBtn">Restore Default Definitions</button>
+      </div>
+    </details>
   </div>
 </div>
 
@@ -289,6 +309,14 @@ function parseCourse(course){
   return {dept, level};
 }
 const NACE8_DEFS = "Career & Self-Development: proactively develop oneself and one's career through continual personal and professional learning, awareness of strengths and weaknesses, and networking; Communication: clearly and effectively exchange information, ideas, facts, and perspectives with persons inside and outside an organization; Critical Thinking: identify and respond to needs based on logical analysis of relevant information to make sound decisions; Equity & Inclusion: demonstrate awareness, attitude, knowledge, and skills to equitably engage and include people from diverse local and global cultures; Leadership: recognize and capitalize on personal and team strengths to achieve organizational goals; Professionalism: understand and demonstrate effective work habits and act in the interest of the larger community and workplace; Teamwork: build and maintain collaborative relationships to work effectively toward common goals while appreciating diverse viewpoints; Technology: understand and leverage technologies ethically to enhance efficiencies and accomplish goals";
+const DEFAULT_AI_FLAG_DEFS = [
+  {on:true, key:"ai_policy_stated",         name:"AI Policy Stated",           def:"Yes if the syllabus has any explicit statement about student use of generative AI tools (ChatGPT, Claude, Copilot, etc.), even one sentence. A generic academic integrity statement that never mentions AI is No."},
+  {on:true, key:"ai_in_learning_outcomes",  name:"AI in Learning Outcomes",    def:"Yes only if AI appears in the formal learning outcomes or objectives list. AI mentioned elsewhere in the syllabus does not count here."},
+  {on:true, key:"ai_tools_required",        name:"AI Tools Required",          def:"Yes if at least one activity or graded assignment requires students to use an AI tool."},
+  {on:true, key:"ai_prohibition_primary",   name:"AI Prohibition is Primary",  def:"Yes if the only or dominant AI content is a ban or restriction on use, with no AI-related activities, topics, or outcomes. No if the syllabus has no AI mention at all."},
+  {on:true, key:"ai_covered_as_topic",      name:"AI Covered as Topic",        def:"Yes if course content teaches about AI (how it works, its business uses, its risks), not just whether students may use it."},
+  {on:true, key:"ai_permitted_not_required",name:"AI Permitted, Not Required", def:"Yes if students may use AI on some or all work but no assignment requires it."},
+];
 const DEFAULT_FIELDS = [
  {on:true,name:"Learning Outcomes",def:"The stated learning outcomes, objectives, or goals of the course. List each one. They may appear under headings like Course Objectives, Course Outcomes, or inside prose such as 'by the end of this course students will be able to'."},
  {on:true,name:"Topics Covered",def:"The main subject-matter topics taught, drawn from the course description and the week-by-week schedule. List distinct topics, not dates."},
@@ -298,13 +326,17 @@ const DEFAULT_FIELDS = [
  {on:true,name:"Additional Required Materials",def:"List every subscription, software application, or other required material students must purchase or access — one item per line. Include: paid subscription services (e.g., Wall Street Journal, Bloomberg, Harvard Business Review, Capsim), specific software or digital tools students must obtain (e.g., Excel, Python, R, Tableau, SPSS; exclude standard university platforms like Canvas or CIS), and any other required items (e.g., financial calculator, lab kit, specialized equipment). Do not include textbooks or articles — those are captured in Reading Materials. Write 'None' if nothing additional is required."},
  {on:true,name:"Attendance Policy",def:"How attendance is tracked, whether it affects the grade, how many absences are allowed, and any notable exceptions process."}
 ];
-let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), rows: [], queue: [] };
+let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), ai_flag_defs: JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)), rows: [], queue: [] };
 let running = false, stopFlag = false, reextractSources = [];
 const _h = localStorage.getItem("sa_hiddenCols");
 let hiddenCols = new Set(_h ? JSON.parse(_h) : ["Department","Credit Hrs","Classification","Extracted"]);
 function saveHiddenCols(){ localStorage.setItem("sa_hiddenCols", JSON.stringify([...hiddenCols])); }
 
 const REMOVED_FIELDS = new Set(["Pedagogy","Classroom Policies & Conduct","Class Format","Final Exam","Required Materials","Textbooks Required","Articles Required","Subscriptions","Software Platforms","Other Required Materials"]);
+function migrateAIFlagDefs(defs){
+  const saved = new Map((defs||[]).map(d=>[d.key, d]));
+  return DEFAULT_AI_FLAG_DEFS.map(df => saved.has(df.key) ? Object.assign({}, df, saved.get(df.key)) : JSON.parse(JSON.stringify(df)));
+}
 function migrateFields(fields){
   const saved = new Map((fields||[]).filter(f=>!REMOVED_FIELDS.has(f.name)).map(f=>[f.name,f]));
   const defaultNames = new Set(DEFAULT_FIELDS.map(f=>f.name));
@@ -330,6 +362,7 @@ function migrateRows(rows){
       for(const s of (arr||[])) if(!s.intensity) s.intensity = "Secondary";
     }
     if(r.flags) r.flags = normalizeFlags(r.flags);
+    if(r.ai_flags===undefined) r.ai_flags={};
     if(r.classification===undefined) r.classification="";
     if(r.verified===undefined) r.verified=false;
   }
@@ -337,16 +370,24 @@ function migrateRows(rows){
 }
 function persist(){
   try{
-    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:2, fields:S.fields, rows:S.rows}));
+    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:3, fields:S.fields, ai_flag_defs:S.ai_flag_defs, rows:S.rows}));
     document.getElementById("storageWarn").style.display = "none";
   }catch(e){
     document.getElementById("storageWarn").style.display = "block";
   }
 }
-function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
+function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
 const esc = s => String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const normalizeFlags = arr => (Array.isArray(arr)?arr:[]).map(f=>typeof f==='string'?f:(f.field||f.name||Object.keys(f)[0]||String(f)));
+function isAIBehind(r){
+  const f = r.ai_flags||{};
+  const v = k => ((f[k]||{}).value||"").toLowerCase();
+  // Rule: (no policy AND no AI in outcomes AND no AI tools required) OR prohibition is primary
+  // Change this function to adjust the rule without touching other code.
+  if(v("ai_prohibition_primary")==="yes") return true;
+  return v("ai_policy_stated")==="no" && v("ai_in_learning_outcomes")==="no" && v("ai_tools_required")==="no";
+}
 const parseRM = val => { const tb=/Textbook:\s*(Yes|No)/i.exec(val||""); const ar=/Articles:\s*(Yes|No)/i.exec(val||""); return [tb?tb[1]:"not stated",ar?ar[1]:"not stated"]; };
 
 /* ---------- tabs ---------- */
@@ -358,7 +399,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if(b.dataset.tab==="skills") renderSkills();
   if(b.dataset.tab==="dashboard") renderDashboard();
   if(b.dataset.tab==="coverage") renderCoverage();
-  if(b.dataset.tab==="fields") renderFields();
+  if(b.dataset.tab==="fields"){ renderFields(); renderAIFlagDefs(); }
 });
 
 /* ---------- upload & queue ---------- */
@@ -429,10 +470,13 @@ async function getContentBlock(q){
 function buildSystemPrompt(){
   const active = S.fields.filter(f=>f.on);
   const fieldLines = active.map(f=>`- "${f.name}": ${f.def}`).join("\n");
+  const activeFlags = S.ai_flag_defs.filter(f=>f.on);
+  const flagBlock = activeFlags.length ? `\n\nAlso assess these AI-related flags. For each, answer exactly "Yes", "No", or "not stated" (use "not stated" only when the syllabus is completely silent on the topic — not for a clear No). Include a brief evidence quote or paraphrase for Yes answers; for No answers, evidence is optional:\n${activeFlags.map(f=>`- "${f.key}": ${f.def}`).join("\n")}` : "";
+  const flagShape = activeFlags.length ? `,"ai_flags":{${activeFlags.map(f=>`"${f.key}":{"value":"Yes|No|not stated","evidence":""}`).join(",")}}` : `,"ai_flags":{}`;
   return `You are extracting structured data from a university course syllabus for the David Eccles School of Business curriculum database.
 
 Extract the following custom fields. Follow each definition exactly:
-${fieldLines}
+${fieldLines}${flagBlock}
 
 Also extract these standard items:
 - course_number (e.g. "ACCTG 3100"), course_title (the full name of the course, e.g. "Financial Accounting"), semester, year, instructor name — shared across all sections.
@@ -452,7 +496,7 @@ Rules:
 - Base everything strictly on the document.
 
 Return ONLY valid JSON, no markdown fences, in this exact shape:
-{"sections":[{"course_number":"","course_title":"","credit_hours":"","section":"","semester":"","year":"","instructor":"","meeting_pattern":"","location":"","fields":{${active.map(f=>`"${f.name}":""`).join(",")}},"durable_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"nace_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"blooms_levels":[],"confidence_flags":[]}]}`;
+{"sections":[{"course_number":"","course_title":"","credit_hours":"","section":"","semester":"","year":"","instructor":"","meeting_pattern":"","location":"","fields":{${active.map(f=>`"${f.name}":""`).join(",")}},"durable_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"nace_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"blooms_levels":[],"confidence_flags":[]${flagShape}}]}`;
 }
 
 function buildHint(q){
@@ -534,6 +578,7 @@ document.getElementById("runBtn").onclick = async () => {
           nace_skills: Array.isArray(s.nace_skills) ? s.nace_skills.filter(k=>k&&k.skill) : [],
           blooms: Array.isArray(s.blooms_levels) ? s.blooms_levels.filter(b=>BLOOM_LEVELS.includes(b)) : [],
           flags: normalizeFlags(s.confidence_flags),
+          ai_flags: (s.ai_flags && typeof s.ai_flags === 'object') ? s.ai_flags : {},
           classification: "", verified: false,
           extractedAt: new Date().toISOString()
         });
@@ -741,6 +786,7 @@ document.getElementById("reextractFileInput").onchange = async (e) => {
           nace_skills: Array.isArray(s.nace_skills)?s.nace_skills.filter(k=>k&&k.skill):[],
           blooms: Array.isArray(s.blooms_levels)?s.blooms_levels.filter(b=>BLOOM_LEVELS.includes(b)):[],
           flags: normalizeFlags(s.confidence_flags),
+          ai_flags: (s.ai_flags && typeof s.ai_flags === 'object') ? s.ai_flags : {},
           classification: "", verified: false,
           extractedAt: new Date().toISOString()
         });
@@ -779,6 +825,34 @@ function openDetail(r){
   h += `<label>Bloom's Taxonomy Levels</label><div style="margin-bottom:8px;display:flex;flex-wrap:wrap;gap:10px">${BLOOM_LEVELS.map(b=>`<label style="font-weight:normal;display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" data-bloom="${esc(b)}" ${(r.blooms||[]).includes(b)?"checked":""}> ${esc(b)}</label>`).join("")}</div>`;
   h += `<label>Essential Skills (one per line: Skill | Intensity | evidence)</label><textarea data-skills>${esc(r.skills.map(s=>s.skill+" | "+(s.intensity||"Secondary")+" | "+s.evidence).join("\n"))}</textarea>`;
   h += `<label>NACE Competencies (one per line: Skill | Intensity | evidence)</label><textarea data-nace-skills>${esc((r.nace_skills||[]).map(s=>s.skill+" | "+(s.intensity||"Secondary")+" | "+s.evidence).join("\n"))}</textarea>`;
+  const activeFlags = S.ai_flag_defs.filter(f=>f.on);
+  if(activeFlags.length){
+    h += `<label style="margin-top:16px;border-top:1px solid #eee;padding-top:12px;display:block">AI Baseline Flags</label>`;
+    const flagVals = r.ai_flags||{};
+    for(const fd of activeFlags){
+      const entry = flagVals[fd.key]||{};
+      const val = entry.value||"not analyzed";
+      const ev  = entry.evidence||"";
+      h += `<div style="margin-bottom:8px;padding:8px 10px;background:#f9f9f9;border-radius:4px;border:1px solid #eee">
+        <div style="font-weight:600;font-size:12px;margin-bottom:4px">${esc(fd.name)}</div>
+        <select data-ai-flag-val="${esc(fd.key)}" style="margin-bottom:4px;width:auto">
+          <option value="not analyzed"${val==="not analyzed"?" selected":""}>Not analyzed</option>
+          <option value="Yes"${val==="Yes"?" selected":""}>Yes</option>
+          <option value="No"${val==="No"?" selected":""}>No</option>
+          <option value="not stated"${val==="not stated"?" selected":""}>Not stated in syllabus</option>
+        </select>
+        <input data-ai-flag-ev="${esc(fd.key)}" value="${esc(ev)}" placeholder="Evidence (quote or paraphrase from syllabus)…">
+      </div>`;
+    }
+    const knownCount = Object.keys(flagVals).length;
+    const behind = knownCount ? isAIBehind(r) : null;
+    const behindText  = behind===null ? "Cannot determine — not yet analyzed" : (behind ? "Yes" : "No");
+    const behindColor = behind===null ? "#aaa" : (behind ? "#c62828" : "#1a7f37");
+    h += `<div style="font-size:12px;padding:6px 10px;background:#f4f4f4;border-radius:4px;border:1px solid #ddd;margin-bottom:4px">
+      <strong>AI Behind (computed):</strong> <span style="color:${behindColor};font-weight:600">${behindText}</span>
+      <span style="display:block;color:#888;margin-top:2px">Rule: no policy AND no AI in outcomes AND no AI tools required, OR prohibition is primary. Save this row after editing flags to recompute.</span>
+    </div>`;
+  }
   document.getElementById("detailBody").innerHTML = h;
   document.getElementById("detailBody").addEventListener("input",  () => { dirtyDetail = true; }, { once: false });
   document.getElementById("detailBody").addEventListener("change", () => { dirtyDetail = true; }, { once: false });
@@ -798,6 +872,13 @@ document.getElementById("detailSave").onclick = () => {
   editing.skills = parseSkills(box.querySelector("[data-skills]"));
   editing.nace_skills = parseSkills(box.querySelector("[data-nace-skills]"));
   editing.blooms = BLOOM_LEVELS.filter(b => box.querySelector(`[data-bloom="${b}"]`)?.checked);
+  const newAiFlags = {};
+  box.querySelectorAll("[data-ai-flag-val]").forEach(sel => {
+    const key = sel.dataset.aiFlagVal;
+    const evEl = box.querySelector(`[data-ai-flag-ev="${key}"]`);
+    newAiFlags[key] = { value: sel.value, evidence: evEl ? evEl.value.trim() : "" };
+  });
+  if(Object.keys(newAiFlags).length) editing.ai_flags = newAiFlags;
   dirtyDetail = false;
   persist(); renderResults();
   document.getElementById("detailModal").style.display = "none";
@@ -837,7 +918,7 @@ document.getElementById("detailReextractInput").onchange = async e => {
         skills:Array.isArray(s.durable_skills)?s.durable_skills.filter(k=>k&&k.skill):[],
         nace_skills:Array.isArray(s.nace_skills)?s.nace_skills.filter(k=>k&&k.skill):[],
         blooms:Array.isArray(s.blooms_levels)?s.blooms_levels.filter(b=>BLOOM_LEVELS.includes(b)):[],
-        flags:normalizeFlags(s.confidence_flags), classification:"", verified:false, extractedAt:new Date().toISOString() });
+        flags:normalizeFlags(s.confidence_flags), ai_flags:(s.ai_flags && typeof s.ai_flags==='object')?s.ai_flags:{}, classification:"", verified:false, extractedAt:new Date().toISOString() });
     }
     persist();
     document.getElementById("detailModal").style.display = "none";
@@ -984,6 +1065,26 @@ function renderFields(){
 }
 document.getElementById("addFieldBtn").onclick = () => { S.fields.push({on:true,name:"New Field",def:"Describe here exactly what the AI should look for."}); persist(); renderFields(); };
 document.getElementById("resetFieldsBtn").onclick = () => { if(confirm("Restore the default field list? Custom fields will be removed from the list (existing rows keep their data).")){ S.fields = JSON.parse(JSON.stringify(DEFAULT_FIELDS)); persist(); renderFields(); } };
+
+function renderAIFlagDefs(){
+  const tb = document.querySelector("#aiFlagDefsTable tbody"); tb.innerHTML="";
+  S.ai_flag_defs.forEach((f,i)=>{
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input type="checkbox" ${f.on?"checked":""}></td>
+      <td style="font-size:13px;font-weight:500">${esc(f.name)}</td>
+      <td><textarea class="field-def" style="min-height:54px;width:100%;resize:vertical">${esc(f.def)}</textarea></td>`;
+    const chk = tr.querySelector("input[type=checkbox]");
+    const defI = tr.querySelector("textarea");
+    chk.onchange  = () => { f.on  = chk.checked;      persist(); };
+    defI.onchange = () => { f.def = defI.value.trim(); persist(); };
+    tb.appendChild(tr);
+  });
+}
+document.getElementById("resetAIFlagsBtn").onclick = () => {
+  if(confirm("Restore default AI flag definitions? Your edits to the definitions will be lost (existing row data is unaffected).")){
+    S.ai_flag_defs = JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)); persist(); renderAIFlagDefs();
+  }
+};
 
 /* ---------- save / load / export ---------- */
 function download(name, content, type){
@@ -1494,7 +1595,7 @@ document.getElementById("wipeBtn").onclick = () => {
 restore();
 document.getElementById("apiKey").value = localStorage.getItem("sa_apiKey")||"";
 document.getElementById("modelSelect").value = localStorage.getItem("sa_model")||"claude-sonnet-4-6";
-renderQueue(); renderFields(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); updateApiNudge();
+renderQueue(); renderFields(); renderAIFlagDefs(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); updateApiNudge();
 </script>
 </body>
 </html>
