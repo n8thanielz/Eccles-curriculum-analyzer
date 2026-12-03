@@ -16,6 +16,7 @@
   nav { display:flex; background:#fff; border-bottom:2px solid var(--border); padding:0 24px; }
   nav button { border:none; background:none; padding:14px 18px; font-size:14px; cursor:pointer; border-bottom:3px solid transparent; }
   nav button.active { border-bottom-color:var(--crimson); font-weight:600; color:var(--crimson); }
+  nav button.no-data { opacity:0.38; }
   main { padding:24px; max-width:1300px; margin:0 auto; }
   .tab { display:none; } .tab.active { display:block; }
   .card { background:#fff; border:1px solid var(--border); border-radius:8px; padding:20px; margin-bottom:16px; }
@@ -103,8 +104,9 @@
 </div>
 
 <div class="tab active" id="tab-upload">
-  <div id="apiKeyNudge" class="warn" style="display:none">
-    <strong>No API key saved.</strong> Go to <a href="#" id="nudgeSettingsLink" style="color:inherit;font-weight:600">Settings</a> and paste the Anthropic API key before running extractions.
+  <div id="apiKeyNudge" class="warn" style="display:none;align-items:center;gap:14px;flex-wrap:wrap">
+    <span style="flex:1"><strong>Setup required.</strong> Paste the Anthropic API key in Settings before you can run extractions. The key is stored only in this browser and never sent anywhere except the Anthropic API.</span>
+    <button class="primary" id="nudgeSettingsLink" style="white-space:nowrap;padding:7px 16px;font-size:13px">Go to Settings</button>
   </div>
   <div class="card">
     <h2>Add syllabi</h2>
@@ -126,6 +128,10 @@
 </div>
 
 <div class="tab" id="tab-results">
+  <div id="saveReminder" class="warn" style="display:none;align-items:center;gap:14px;flex-wrap:wrap">
+    <span style="flex:1"><strong>Extraction complete.</strong> Auto-save keeps your data in this browser, but browser data can be cleared. Click <strong>Save Database File</strong> to create a permanent copy you can share and reload on any computer.</span>
+    <button class="secondary" id="saveReminderDismiss" style="white-space:nowrap;font-size:12px;padding:5px 12px">Dismiss</button>
+  </div>
   <div class="card">
     <div class="toolbar">
       <input type="text" id="searchBox" placeholder="Search all fields...">
@@ -272,7 +278,7 @@
     </details>
   </div>
   <div class="card" style="margin-top:16px">
-    <details open>
+    <details>
       <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">AI Baseline Flags</h2><span class="small" style="margin-left:12px;font-weight:400">Yes/No flags extracted from every syllabus to track AI integration status</span></summary>
       <p class="small" style="margin:12px 0 10px">Edit these definitions to change what the AI looks for. Flags apply on the next extraction run; re-extract older syllabi to backfill. The <strong>AI Behind</strong> indicator is computed automatically from flags — no separate extraction needed.</p>
       <table id="aiFlagDefsTable"><thead><tr><th style="width:40px">On</th><th style="width:220px">Flag name</th><th>Definition (what the AI looks for)</th></tr></thead><tbody></tbody></table>
@@ -282,7 +288,7 @@
     </details>
   </div>
   <div class="card" style="margin-top:16px">
-    <details open>
+    <details>
       <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">AI Portrait Integration Ratings</h2><span class="small" style="margin-left:12px;font-weight:400">How deeply each course builds the four AI competencies from the Portrait of an AI-Ready Graduate</span></summary>
       <p class="small" style="margin:12px 0 10px">The AI rates each competency area: <strong>Not present</strong> = no evidence; <strong>Low</strong> = brief mention or one small assignment; <strong>Medium</strong> = several sessions/assignments or in a learning outcome; <strong>High</strong> = recurring thread with multiple graded assessments. Boilerplate policy text alone can never score above Low. Edit the definitions to change what the AI looks for.</p>
       <table id="portraitDefsTable"><thead><tr><th style="width:40px">On</th><th style="width:240px">Category name</th><th>Definition (what the AI looks for)</th></tr></thead><tbody></tbody></table>
@@ -292,14 +298,14 @@
     </details>
   </div>
   <div class="card" style="margin-top:16px">
-    <details open>
+    <details>
       <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">External Partner Engagement</h2><span class="small" style="margin-left:12px;font-weight:400">Flags courses with real-world industry or community partners</span></summary>
       <p class="small" style="margin:12px 0 8px">Yes if students engage directly with an organization outside the university (site visits, client projects, sponsored competitions). Guest speakers alone default to No, but are captured in evidence so the rule can be revisited. Toggle the field off to exclude it from extraction.</p>
       <div id="extPartnerDefPanel"></div>
     </details>
   </div>
   <div class="card" style="margin-top:16px">
-    <details open>
+    <details>
       <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">Engagement Activities</h2><span id="engDraftBadge" style="margin-left:8px;background:#f0c040;color:#7a5a00;font-size:11px;font-weight:600;padding:1px 7px;border-radius:10px;vertical-align:middle">Draft</span><span class="small" style="margin-left:12px;font-weight:400">8 activity types tracked across courses (see Engagement tab)</span></summary>
       <p class="small" style="margin:12px 0 10px">Rate each activity using the same scale as skills: <strong>Primary</strong> = central graded component; <strong>Secondary</strong> = at least one graded use; <strong>Incidental</strong> = present but ungraded; <strong>Not present</strong> = no evidence. The Engagement tab derives a Presence (Yes/No) view. Edit definitions to change what the AI looks for.</p>
       <table id="engDefsTable"><thead><tr><th style="width:40px">On</th><th style="width:260px">Activity name</th><th>Definition (what the AI looks for)</th></tr></thead><tbody></tbody></table>
@@ -351,6 +357,30 @@
 </div>
 
 </main>
+
+<div id="welcomeModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100;align-items:center;justify-content:center">
+  <div style="background:#fff;border-radius:10px;max-width:500px;width:94%;padding:32px;box-shadow:0 8px 40px rgba(0,0,0,.2)">
+    <div style="display:flex;align-items:center;gap:14px;margin-bottom:20px">
+      <div style="background:var(--crimson);color:#fff;border-radius:50%;width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;font-weight:700">C</div>
+      <div>
+        <h2 style="font-size:18px;margin:0">Welcome to the Curriculum Analyzer</h2>
+        <p style="font-size:12px;color:#888;margin-top:2px">David Eccles School of Business</p>
+      </div>
+    </div>
+    <p style="font-size:13px;color:#555;margin-bottom:14px">Here is how to get started:</p>
+    <ol style="margin-left:20px;font-size:13px;line-height:2;color:#333">
+      <li><strong>Settings</strong> — Paste the Anthropic API key and save. One-time setup.</li>
+      <li><strong>Upload &amp; Extract</strong> — Drop syllabi, correct any labels, click Run Extraction.</li>
+      <li><strong>Results</strong> — Spot-check yellow cells, then click Save Database File.</li>
+      <li><strong>Dashboard / Coverage Analysis</strong> — Explore skill coverage and gaps.</li>
+    </ol>
+    <p style="font-size:12px;color:#aaa;margin-top:14px;margin-bottom:20px">Need a refresher later? The Help tab has the full workflow.</p>
+    <div style="display:flex;gap:10px">
+      <button class="primary" id="welcomeGoBtn" style="flex:1;padding:10px">Get Started</button>
+      <button class="secondary" id="welcomeSkipBtn" style="padding:10px 18px">Skip</button>
+    </div>
+  </div>
+</div>
 
 <div id="detailModal"><div class="inner">
   <h2 id="detailTitle"></h2>
@@ -496,6 +526,7 @@ function persist(){
   }catch(e){
     document.getElementById("storageWarn").style.display = "block";
   }
+  if(typeof updateNavState==="function") updateNavState();
 }
 function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.portrait_defs = migratePortraitDefs(d.portrait_defs)||S.portrait_defs; S.external_partner_def = migrateExternalPartnerDef(d.external_partner_def)||S.external_partner_def; S.engagement_defs = migrateEngagementDefs(d.engagement_defs)||S.engagement_defs; if(d.engagement_draft!==undefined) S.engagement_draft=d.engagement_draft; if(d.skill_targets && typeof d.skill_targets==='object') S.skill_targets=d.skill_targets; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
 const esc = s => String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -727,12 +758,21 @@ document.getElementById("runBtn").onclick = async () => {
     document.getElementById("progText").textContent = "Stopped.";
   } else {
     document.getElementById("progText").textContent = `Done — ${S.rows.length} row(s) in the database.`;
+    document.getElementById("saveReminder").style.display = "flex";
     document.querySelector("nav button[data-tab='results']").click();
   }
 };
 document.getElementById("stopBtn").onclick = () => { stopFlag = true; };
 
 /* ---------- results ---------- */
+function emptyRow(colspan, filteredMsg){
+  if(S.rows.length) return `<tr><td colspan="${colspan}" style="text-align:center;padding:24px;color:#888">${filteredMsg}</td></tr>`;
+  return `<tr><td colspan="${colspan}" style="text-align:center;padding:52px 24px;border:none">
+    <p style="font-size:15px;font-weight:600;color:#444;margin-bottom:8px">No syllabi extracted yet</p>
+    <p class="small" style="margin-bottom:18px;color:#888">Upload course syllabi on the first tab, then click Run Extraction.</p>
+    <button class="secondary" onclick="document.querySelector('nav button[data-tab=\\'upload\\']').click()" style="padding:8px 22px">Go to Upload &amp; Extract</button>
+  </td></tr>`;
+}
 function activeFieldNames(){ return S.fields.filter(f=>f.on).map(f=>f.name); }
 function rowMatches(r){
   const q = document.getElementById("searchBox").value.toLowerCase();
@@ -828,7 +868,7 @@ function renderResults(){
   }
   if(!shown.length){
     const empty = document.createElement("tr");
-    empty.innerHTML = `<td colspan="100" style="text-align:center;padding:32px;color:#888">${S.rows.length ? "No rows match the current filter." : "No syllabi extracted yet — upload files on the Upload tab and run extraction."}</td>`;
+    empty.innerHTML = emptyRow(100, "No rows match the current filters.");
     tb.appendChild(empty);
   }
   document.getElementById("selAllChk").onchange = e => {
@@ -1208,7 +1248,7 @@ function renderSkills(){
 
   if(!courses.length){
     const empty = document.createElement("tr");
-    empty.innerHTML = `<td colspan="100" style="text-align:center;padding:32px;color:#888">${S.rows.length ? "No rows match the selected filters." : "No syllabi extracted yet — extract syllabi to populate the skills matrix."}</td>`;
+    empty.innerHTML = emptyRow(100, "No courses match the selected filters.");
     tb.appendChild(empty);
   } else {
     for(const dept of sortedDepts){
@@ -1428,7 +1468,7 @@ function renderEngagement(){
   tbody.innerHTML = "";
 
   if(!courseMap.size){
-    tbody.innerHTML=`<tr><td colspan="${activeDefs.length+1}" style="text-align:center;padding:32px;color:#888">${S.rows.length?"No data for selected filters.":"No syllabi extracted yet."}</td></tr>`;
+    tbody.innerHTML=emptyRow(activeDefs.length+1, "No courses match the selected filters.");
     document.getElementById("engSummaryBar").textContent="";
     return;
   }
@@ -1524,7 +1564,9 @@ function download(name, content, type){
   a.href = URL.createObjectURL(new Blob([content], {type})); a.download = name; a.click();
   URL.revokeObjectURL(a.href);
 }
+document.getElementById("saveReminderDismiss").onclick = () => { document.getElementById("saveReminder").style.display = "none"; };
 document.getElementById("saveDbBtn").onclick = async () => {
+  document.getElementById("saveReminder").style.display = "none";
   const filename = "curriculum-database-"+new Date().toISOString().slice(0,10)+".json";
   const content  = JSON.stringify({app:"EcclesCurriculumAnalyzer", version:2, savedAt:new Date().toISOString(), fields:S.fields, rows:S.rows}, null, 1);
   if(window.showSaveFilePicker){
@@ -1732,7 +1774,7 @@ function renderDashboard(){
     tr.innerHTML = h; tb.appendChild(tr);
   }
   if(!depts.length){
-    tb.innerHTML = `<tr><td colspan="100" style="text-align:center;padding:32px;color:#888">${S.rows.length?"No data for selected semester.":"No syllabi extracted yet."}</td></tr>`;
+    tb.innerHTML = emptyRow(100, "No data for the selected filters.");
   }
 
   // Bloom's bar chart
@@ -1855,7 +1897,7 @@ function renderCoverage(){
     th += `<td></td>`;
     targetRow.innerHTML = th; tb.appendChild(targetRow);
   } else {
-    tb.innerHTML = `<tr><td colspan="100" style="text-align:center;padding:32px;color:#888">${S.rows.length?"No data for selected semester.":"No syllabi extracted yet."}</td></tr>`;
+    tb.innerHTML = emptyRow(100, "No data for the selected filters.");
   }
 }
 document.getElementById("covTable").addEventListener("change", e=>{
@@ -1951,7 +1993,7 @@ function renderAIMatrix(){
   const tbA = tblA.querySelector("tbody"); tbA.innerHTML="";
   const displayCourses = behindOnly ? courses.filter(c=>isAIBehind({ai_flags:courseMap.get(c).flags})) : courses;
   if(!displayCourses.length){
-    tbA.innerHTML=`<tr><td colspan="100" style="text-align:center;padding:32px;color:#888">${S.rows.length?(behindOnly?"No courses flagged as behind under current filters.":"No data for selected filters."):"No syllabi extracted yet."}</td></tr>`;
+    tbA.innerHTML=emptyRow(100, behindOnly?"No courses flagged as behind under current filters.":"No data for the selected filters.");
   } else {
     for(const course of displayCourses){
       const cm = courseMap.get(course);
@@ -1986,7 +2028,7 @@ function renderAIMatrix(){
   tblB.querySelector("thead").innerHTML=`<tr><th>Course</th><th>Dept</th>${activePortrait.map(f=>`<th style="text-align:center;min-width:80px;font-size:11px" title="${esc(f.name)}">${esc(P_SHORT[f.key]||f.name)}</th>`).join("")}</tr>`;
   const tbB = tblB.querySelector("tbody"); tbB.innerHTML="";
   if(!courses.length){
-    tbB.innerHTML=`<tr><td colspan="100" style="text-align:center;padding:32px;color:#888">${S.rows.length?"No data for selected filters.":"No syllabi extracted yet."}</td></tr>`;
+    tbB.innerHTML=emptyRow(100, "No data for the selected filters.");
   } else {
     for(const course of courses){
       const cm=courseMap.get(course);
@@ -2211,10 +2253,33 @@ document.getElementById("reportBtn").onclick = generateReport;
 /* ---------- settings ---------- */
 function updateApiNudge(){
   const missing = !localStorage.getItem("sa_apiKey");
-  document.getElementById("apiKeyNudge").style.display = missing ? "block" : "none";
+  document.getElementById("apiKeyNudge").style.display = missing ? "flex" : "none";
+  const runBtn = document.getElementById("runBtn");
+  runBtn.disabled = missing;
+  runBtn.title = missing ? "Save an API key in Settings before running extractions" : "";
 }
-document.getElementById("nudgeSettingsLink").onclick = e => {
-  e.preventDefault();
+function updateNavState(){
+  const hasData = S.rows.length > 0;
+  ['skills','dashboard','coverage','aimatrix','engagement'].forEach(tab => {
+    const btn = document.querySelector(`nav button[data-tab="${tab}"]`);
+    btn.classList.toggle('no-data', !hasData);
+    btn.title = hasData ? '' : 'Extract syllabi first to populate this view';
+  });
+}
+function showWelcome(){
+  if(localStorage.getItem("sa_welcomed")) return;
+  document.getElementById("welcomeModal").style.display = "flex";
+}
+document.getElementById("welcomeGoBtn").onclick = () => {
+  document.getElementById("welcomeModal").style.display = "none";
+  localStorage.setItem("sa_welcomed","1");
+  if(!localStorage.getItem("sa_apiKey")) document.querySelector("nav button[data-tab='settings']").click();
+};
+document.getElementById("welcomeSkipBtn").onclick = () => {
+  document.getElementById("welcomeModal").style.display = "none";
+  localStorage.setItem("sa_welcomed","1");
+};
+document.getElementById("nudgeSettingsLink").onclick = () => {
   document.querySelector("nav button[data-tab='settings']").click();
 };
 document.getElementById("saveSettingsBtn").onclick = () => {
@@ -2233,7 +2298,7 @@ document.getElementById("wipeBtn").onclick = () => {
 restore();
 document.getElementById("apiKey").value = localStorage.getItem("sa_apiKey")||"";
 document.getElementById("modelSelect").value = localStorage.getItem("sa_model")||"claude-sonnet-4-6";
-renderQueue(); renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); renderEngagementDefs(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); renderAIMatrix(); renderEngagement(); updateApiNudge();
+renderQueue(); renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); renderEngagementDefs(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); renderAIMatrix(); renderEngagement(); updateApiNudge(); updateNavState(); showWelcome();
 </script>
 </body>
 </html>
