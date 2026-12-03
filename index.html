@@ -241,6 +241,13 @@
       </div>
     </details>
   </div>
+  <div class="card" style="margin-top:16px">
+    <details open>
+      <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">External Partner Engagement</h2><span class="small" style="margin-left:12px;font-weight:400">Flags courses with real-world industry or community partners</span></summary>
+      <p class="small" style="margin:12px 0 8px">Yes if students engage directly with an organization outside the university (site visits, client projects, sponsored competitions). Guest speakers alone default to No, but are captured in evidence so the rule can be revisited. Toggle the field off to exclude it from extraction.</p>
+      <div id="extPartnerDefPanel"></div>
+    </details>
+  </div>
 </div>
 
 <div class="tab" id="tab-settings">
@@ -324,6 +331,10 @@ function parseCourse(course){
   return {dept, level};
 }
 const NACE8_DEFS = "Career & Self-Development: proactively develop oneself and one's career through continual personal and professional learning, awareness of strengths and weaknesses, and networking; Communication: clearly and effectively exchange information, ideas, facts, and perspectives with persons inside and outside an organization; Critical Thinking: identify and respond to needs based on logical analysis of relevant information to make sound decisions; Equity & Inclusion: demonstrate awareness, attitude, knowledge, and skills to equitably engage and include people from diverse local and global cultures; Leadership: recognize and capitalize on personal and team strengths to achieve organizational goals; Professionalism: understand and demonstrate effective work habits and act in the interest of the larger community and workplace; Teamwork: build and maintain collaborative relationships to work effectively toward common goals while appreciating diverse viewpoints; Technology: understand and leverage technologies ethically to enhance efficiencies and accomplish goals";
+const DEFAULT_EXTERNAL_PARTNER_DEF = {
+  on: true,
+  def: "Yes if students directly engage with an organization or community group outside the university as part of the course. Examples: site visits, community-based projects, client or consulting projects for a real organization, projects judged or sponsored by a company. If the syllabus names the partner, capture it. Guest speakers alone do not count as Yes — but include them in the evidence field so the rule can be revisited without re-extracting."
+};
 const DEFAULT_PORTRAIT_DEFS = [
   {on:true, key:"ai_knowledge", name:"AI Knowledge and Understanding",
    def:"Rate how deeply this course builds understanding of AI capabilities, limitations, and business applications. Look for: how AI models work, why they produce confidently wrong output, automation vs. augmentation vs. agency, AI-specific data risks (training bias, hallucination), AI governance and compliance in business. Portrait sections: AI and Digital Systems; Data and Decision-Making. Rule: a boilerplate AI policy statement alone never scores above Low."},
@@ -351,7 +362,7 @@ const DEFAULT_FIELDS = [
  {on:true,name:"Additional Required Materials",def:"List every subscription, software application, or other required material students must purchase or access — one item per line. Include: paid subscription services (e.g., Wall Street Journal, Bloomberg, Harvard Business Review, Capsim), specific software or digital tools students must obtain (e.g., Excel, Python, R, Tableau, SPSS; exclude standard university platforms like Canvas or CIS), and any other required items (e.g., financial calculator, lab kit, specialized equipment). Do not include textbooks or articles — those are captured in Reading Materials. Write 'None' if nothing additional is required."},
  {on:true,name:"Attendance Policy",def:"How attendance is tracked, whether it affects the grade, how many absences are allowed, and any notable exceptions process."}
 ];
-let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), ai_flag_defs: JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)), portrait_defs: JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_DEFS)), rows: [], queue: [] };
+let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), ai_flag_defs: JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)), portrait_defs: JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_DEFS)), external_partner_def: JSON.parse(JSON.stringify(DEFAULT_EXTERNAL_PARTNER_DEF)), rows: [], queue: [] };
 let running = false, stopFlag = false, reextractSources = [];
 const _h = localStorage.getItem("sa_hiddenCols");
 let hiddenCols = new Set(_h ? JSON.parse(_h) : ["Department","Credit Hrs","Classification","Extracted"]);
@@ -365,6 +376,10 @@ function migrateAIFlagDefs(defs){
 function migratePortraitDefs(defs){
   const saved = new Map((defs||[]).map(d=>[d.key, d]));
   return DEFAULT_PORTRAIT_DEFS.map(df => saved.has(df.key) ? Object.assign({}, df, saved.get(df.key)) : JSON.parse(JSON.stringify(df)));
+}
+function migrateExternalPartnerDef(def){
+  if(!def || typeof def !== 'object') return JSON.parse(JSON.stringify(DEFAULT_EXTERNAL_PARTNER_DEF));
+  return Object.assign({}, DEFAULT_EXTERNAL_PARTNER_DEF, def);
 }
 function migrateFields(fields){
   const saved = new Map((fields||[]).filter(f=>!REMOVED_FIELDS.has(f.name)).map(f=>[f.name,f]));
@@ -391,8 +406,9 @@ function migrateRows(rows){
       for(const s of (arr||[])) if(!s.intensity) s.intensity = "Secondary";
     }
     if(r.flags) r.flags = normalizeFlags(r.flags);
-    if(r.ai_flags===undefined)    r.ai_flags={};
-    if(r.ai_portrait===undefined) r.ai_portrait={};
+    if(r.ai_flags===undefined)         r.ai_flags={};
+    if(r.ai_portrait===undefined)      r.ai_portrait={};
+    if(r.external_partners===undefined) r.external_partners={};
     if(r.classification===undefined) r.classification="";
     if(r.verified===undefined) r.verified=false;
   }
@@ -400,13 +416,13 @@ function migrateRows(rows){
 }
 function persist(){
   try{
-    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:3, fields:S.fields, ai_flag_defs:S.ai_flag_defs, portrait_defs:S.portrait_defs, rows:S.rows}));
+    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:3, fields:S.fields, ai_flag_defs:S.ai_flag_defs, portrait_defs:S.portrait_defs, external_partner_def:S.external_partner_def, rows:S.rows}));
     document.getElementById("storageWarn").style.display = "none";
   }catch(e){
     document.getElementById("storageWarn").style.display = "block";
   }
 }
-function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.portrait_defs = migratePortraitDefs(d.portrait_defs)||S.portrait_defs; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
+function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.portrait_defs = migratePortraitDefs(d.portrait_defs)||S.portrait_defs; S.external_partner_def = migrateExternalPartnerDef(d.external_partner_def)||S.external_partner_def; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
 const esc = s => String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const normalizeFlags = arr => (Array.isArray(arr)?arr:[]).map(f=>typeof f==='string'?f:(f.field||f.name||Object.keys(f)[0]||String(f)));
@@ -429,7 +445,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if(b.dataset.tab==="skills") renderSkills();
   if(b.dataset.tab==="dashboard") renderDashboard();
   if(b.dataset.tab==="coverage") renderCoverage();
-  if(b.dataset.tab==="fields"){ renderFields(); renderAIFlagDefs(); renderPortraitDefs(); }
+  if(b.dataset.tab==="fields"){ renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); }
 });
 
 /* ---------- upload & queue ---------- */
@@ -506,10 +522,13 @@ function buildSystemPrompt(){
   const activePortrait = S.portrait_defs.filter(f=>f.on);
   const portraitBlock = activePortrait.length ? `\n\nAlso rate these AI Portrait integration categories using exactly one of: "Not present", "Low", "Medium", "High".\nScale: Not present = no evidence; Low = brief mention or one small assignment; Medium = several sessions/assignments OR in a stated learning outcome; High = recurring thread with multiple graded assessments, explicitly assessed.\nIMPORTANT: a boilerplate AI policy statement alone (a one-line prohibition or permission) can never score above "Low" in any category.\nFor each rating include: level (from the four values above), evidence (brief quote or paraphrase + where it appears), confidence ("high" if evidence is clear, "medium" if inferring, "low" if genuinely uncertain):\n${activePortrait.map(f=>`- "${f.key}": ${f.def}`).join("\n")}` : "";
   const portraitShape = activePortrait.length ? `,"ai_portrait":{${activePortrait.map(f=>`"${f.key}":{"level":"Not present|Low|Medium|High","evidence":"","confidence":"high|medium|low"}`).join(",")}}` : `,"ai_portrait":{}`;
+  const epDef = S.external_partner_def;
+  const epBlock = epDef.on ? `\n\nAlso assess external partner engagement. Answer "Yes", "No", or "not stated" (if the syllabus is completely silent). If Yes, extract the partner name if the syllabus states one. The definition:\n- "external_partners": ${epDef.def}` : "";
+  const epShape = epDef.on ? `,"external_partners":{"value":"Yes|No|not stated","partner_name":"","evidence":""}` : `,"external_partners":{}`;
   return `You are extracting structured data from a university course syllabus for the David Eccles School of Business curriculum database.
 
 Extract the following custom fields. Follow each definition exactly:
-${fieldLines}${flagBlock}${portraitBlock}
+${fieldLines}${flagBlock}${portraitBlock}${epBlock}
 
 Also extract these standard items:
 - course_number (e.g. "ACCTG 3100"), course_title (the full name of the course, e.g. "Financial Accounting"), semester, year, instructor name — shared across all sections.
@@ -529,7 +548,7 @@ Rules:
 - Base everything strictly on the document.
 
 Return ONLY valid JSON, no markdown fences, in this exact shape:
-{"sections":[{"course_number":"","course_title":"","credit_hours":"","section":"","semester":"","year":"","instructor":"","meeting_pattern":"","location":"","fields":{${active.map(f=>`"${f.name}":""`).join(",")}},"durable_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"nace_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"blooms_levels":[],"confidence_flags":[]${flagShape}${portraitShape}}]}`;
+{"sections":[{"course_number":"","course_title":"","credit_hours":"","section":"","semester":"","year":"","instructor":"","meeting_pattern":"","location":"","fields":{${active.map(f=>`"${f.name}":""`).join(",")}},"durable_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"nace_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"blooms_levels":[],"confidence_flags":[]${flagShape}${portraitShape}${epShape}}]}`;
 }
 
 function buildHint(q){
@@ -613,6 +632,7 @@ document.getElementById("runBtn").onclick = async () => {
           flags: normalizeFlags(s.confidence_flags),
           ai_flags: (s.ai_flags && typeof s.ai_flags === 'object') ? s.ai_flags : {},
           ai_portrait: (s.ai_portrait && typeof s.ai_portrait === 'object') ? s.ai_portrait : {},
+          external_partners: (s.external_partners && typeof s.external_partners === 'object') ? s.external_partners : {},
           classification: "", verified: false,
           extractedAt: new Date().toISOString()
         });
@@ -822,6 +842,7 @@ document.getElementById("reextractFileInput").onchange = async (e) => {
           flags: normalizeFlags(s.confidence_flags),
           ai_flags: (s.ai_flags && typeof s.ai_flags === 'object') ? s.ai_flags : {},
           ai_portrait: (s.ai_portrait && typeof s.ai_portrait === 'object') ? s.ai_portrait : {},
+          external_partners: (s.external_partners && typeof s.external_partners === 'object') ? s.external_partners : {},
           classification: "", verified: false,
           extractedAt: new Date().toISOString()
         });
@@ -925,6 +946,30 @@ function openDetail(r){
       </div>`;
     }
   }
+  if(S.external_partner_def.on){
+    h += `<label style="margin-top:16px;border-top:1px solid #eee;padding-top:12px;display:block">External Partner Engagement</label>`;
+    const ep    = r.external_partners||{};
+    const epVal = ep.value||"not analyzed";
+    h += `<div style="padding:8px 10px;background:#f9f9f9;border-radius:4px;border:1px solid #eee;margin-bottom:4px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px">
+        <div>
+          <div style="font-size:11px;color:#666;margin-bottom:2px">External partner present?</div>
+          <select data-ep="val" style="border:1px solid #ccc;border-radius:4px;padding:3px 8px;font-size:13px">
+            <option value="not analyzed"${epVal==="not analyzed"?" selected":""}>Not analyzed</option>
+            <option value="Yes"${epVal==="Yes"?" selected":""}>Yes</option>
+            <option value="No"${epVal==="No"?" selected":""}>No</option>
+            <option value="not stated"${epVal==="not stated"?" selected":""}>Not stated in syllabus</option>
+          </select>
+        </div>
+        <div style="flex:1;min-width:160px">
+          <div style="font-size:11px;color:#666;margin-bottom:2px">Partner name (if stated)</div>
+          <input data-ep="name" value="${esc(ep.partner_name||"")}" placeholder="e.g. Goldman Sachs, Salt Lake County">
+        </div>
+      </div>
+      <div style="font-size:11px;color:#666;margin-bottom:2px">Evidence</div>
+      <input data-ep="ev" value="${esc(ep.evidence||"")}" placeholder="Quote or paraphrase from syllabus (include guest speakers here even if not counted as Yes)…">
+    </div>`;
+  }
   document.getElementById("detailBody").innerHTML = h;
   document.getElementById("detailBody").addEventListener("input",  () => { dirtyDetail = true; }, { once: false });
   document.getElementById("detailBody").addEventListener("change", () => { dirtyDetail = true; }, { once: false });
@@ -959,6 +1004,10 @@ document.getElementById("detailSave").onclick = () => {
     newPortrait[key] = { level: sel.value, evidence: evEl?evEl.value.trim():"", confidence: confEl?confEl.value:"" };
   });
   if(Object.keys(newPortrait).length) editing.ai_portrait = newPortrait;
+  const epValEl  = box.querySelector("[data-ep='val']");
+  const epNameEl = box.querySelector("[data-ep='name']");
+  const epEvEl   = box.querySelector("[data-ep='ev']");
+  if(epValEl) editing.external_partners = { value: epValEl.value, partner_name: epNameEl?epNameEl.value.trim():"", evidence: epEvEl?epEvEl.value.trim():"" };
   dirtyDetail = false;
   persist(); renderResults();
   document.getElementById("detailModal").style.display = "none";
@@ -998,7 +1047,7 @@ document.getElementById("detailReextractInput").onchange = async e => {
         skills:Array.isArray(s.durable_skills)?s.durable_skills.filter(k=>k&&k.skill):[],
         nace_skills:Array.isArray(s.nace_skills)?s.nace_skills.filter(k=>k&&k.skill):[],
         blooms:Array.isArray(s.blooms_levels)?s.blooms_levels.filter(b=>BLOOM_LEVELS.includes(b)):[],
-        flags:normalizeFlags(s.confidence_flags), ai_flags:(s.ai_flags && typeof s.ai_flags==='object')?s.ai_flags:{}, ai_portrait:(s.ai_portrait && typeof s.ai_portrait==='object')?s.ai_portrait:{}, classification:"", verified:false, extractedAt:new Date().toISOString() });
+        flags:normalizeFlags(s.confidence_flags), ai_flags:(s.ai_flags && typeof s.ai_flags==='object')?s.ai_flags:{}, ai_portrait:(s.ai_portrait && typeof s.ai_portrait==='object')?s.ai_portrait:{}, external_partners:(s.external_partners && typeof s.external_partners==='object')?s.external_partners:{}, classification:"", verified:false, extractedAt:new Date().toISOString() });
     }
     persist();
     document.getElementById("detailModal").style.display = "none";
@@ -1185,6 +1234,18 @@ document.getElementById("resetPortraitBtn").onclick = () => {
     S.portrait_defs = JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_DEFS)); persist(); renderPortraitDefs();
   }
 };
+
+function renderExternalPartnerDef(){
+  const panel = document.getElementById("extPartnerDefPanel");
+  panel.innerHTML = `<div style="display:flex;align-items:flex-start;gap:12px">
+    <label style="display:flex;align-items:center;gap:6px;font-weight:normal;cursor:pointer;white-space:nowrap;margin-top:6px;font-size:13px">
+      <input type="checkbox" id="extPartnerOn" ${S.external_partner_def.on?"checked":""}> Extract this field
+    </label>
+    <textarea id="extPartnerDef" class="field-def" style="flex:1;min-height:60px;resize:vertical">${esc(S.external_partner_def.def)}</textarea>
+  </div>`;
+  document.getElementById("extPartnerOn").onchange  = e => { S.external_partner_def.on  = e.target.checked;      persist(); };
+  document.getElementById("extPartnerDef").onchange = e => { S.external_partner_def.def = e.target.value.trim(); persist(); };
+}
 
 /* ---------- save / load / export ---------- */
 function download(name, content, type){
@@ -1695,7 +1756,7 @@ document.getElementById("wipeBtn").onclick = () => {
 restore();
 document.getElementById("apiKey").value = localStorage.getItem("sa_apiKey")||"";
 document.getElementById("modelSelect").value = localStorage.getItem("sa_model")||"claude-sonnet-4-6";
-renderQueue(); renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); updateApiNudge();
+renderQueue(); renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); updateApiNudge();
 </script>
 </body>
 </html>
