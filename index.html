@@ -575,7 +575,12 @@ function addFiles(list){
     const ext = f.name.split(".").pop().toLowerCase();
     if(!["pdf","docx","xlsx","xls","txt"].includes(ext)){ alert(f.name+": unsupported format. Convert .doc files to .docx or PDF."); continue; }
     if(S.queue.some(q=>q.name===f.name)){ alert(f.name+" is already in the queue."); continue; }
-    S.queue.push({ id:uid(), file:f, name:f.name, ext, status:"queued", error:"", ...guessMeta(f.name) });
+    const _existing = S.rows.filter(r=>r.source===f.name);
+    const isDuplicate = _existing.length > 0;
+    const verifiedCount = _existing.filter(r=>r.verified).length;
+    S.queue.push({ id:uid(), file:f, name:f.name, ext, status:"queued", error:"",
+      isDuplicate, dupAction:"replace", existingCount:_existing.length, verifiedCount,
+      ...guessMeta(f.name) });
   }
   renderQueue();
 }
@@ -584,13 +589,21 @@ function renderQueue(){
   for(const q of S.queue){
     const tr = document.createElement("tr");
     const st = q.status==="done" ? "status-done" : q.status==="error" ? "status-error" : (q.status==="queued"?"":"status-run");
-    tr.innerHTML = `<td>${esc(q.name)}</td>
+    const dupBadge = (q.isDuplicate && q.status==="queued") ?
+      `<div style="margin-top:4px;font-size:11px;color:#9a6700">` +
+      `⚠ ${q.existingCount} row${q.existingCount!==1?"s":""} already in database` +
+      (q.verifiedCount ? ` · <strong style="color:#c62828">${q.verifiedCount} verified</strong>` : "") +
+      `&nbsp;<select data-k="dupAction" style="font-size:11px;padding:1px 4px;border:1px solid #d0a000;border-radius:3px;background:#fffbe6;color:#5a3e00">` +
+      `<option value="replace" ${q.dupAction==="replace"?"selected":""}>Replace existing</option>` +
+      `<option value="add" ${q.dupAction==="add"?"selected":""}>Add as new rows</option>` +
+      `</select></div>` : "";
+    tr.innerHTML = `<td>${esc(q.name)}${dupBadge}</td>
       <td><input value="${esc(q.course)}" data-k="course"></td>
       <td><input value="${esc(q.semester)}" data-k="semester"></td>
       <td><input value="${esc(q.year)}" data-k="year"></td>
       <td class="${st}">${esc(q.status)}${q.error?": "+esc(q.error):""}</td>
       <td><button class="secondary" style="padding:3px 8px">✕</button></td>`;
-    tr.querySelectorAll("input").forEach(inp => inp.onchange = () => q[inp.dataset.k] = inp.value.trim());
+    tr.querySelectorAll("input[data-k],select[data-k]").forEach(inp => inp.onchange = () => { q[inp.dataset.k] = inp.value.trim(); });
     tr.querySelector("button").onclick = () => { S.queue = S.queue.filter(x=>x!==q); renderQueue(); };
     tb.appendChild(tr);
   }
@@ -711,10 +724,8 @@ document.getElementById("runBtn").onclick = async () => {
   for(const q of todo){
     if(stopFlag) break;
     try{
-      const existingCount = S.rows.filter(r=>r.source===q.name).length;
-      if(existingCount > 0){
-        const proceed = confirm(`"${q.name}" already has ${existingCount} row(s) in the database.\n\nExtract again? This will add duplicate rows.\n\nOK = extract anyway    Cancel = skip this file`);
-        if(!proceed){ q.status="queued"; done++; prog.value=done; renderQueue(); continue; }
+      if(q.dupAction === "replace"){
+        S.rows = S.rows.filter(r => r.source !== q.name);
       }
       q.status = "reading"; q.error=""; renderQueue();
       const block = await getContentBlock(q);
