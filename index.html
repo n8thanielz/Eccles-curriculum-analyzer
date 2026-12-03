@@ -124,6 +124,7 @@
     </div>
     <progress id="prog" value="0" max="100" style="display:none"></progress>
     <p class="small" id="progText"></p>
+    <p class="small" id="costEstimate" style="color:#888;margin-top:2px"></p>
   </div>
 </div>
 
@@ -607,6 +608,7 @@ function renderQueue(){
     tr.querySelector("button").onclick = () => { S.queue = S.queue.filter(x=>x!==q); renderQueue(); };
     tb.appendChild(tr);
   }
+  updateCostEstimate();
 }
 document.getElementById("clearQueueBtn").onclick = () => { S.queue = S.queue.filter(q=>q.status!=="done"); renderQueue(); };
 
@@ -1611,6 +1613,10 @@ document.getElementById("csvBtn").onclick = () => {
   const names = activeFieldNames();
   const nonRM = names.filter(n=>n!=="Reading Materials");
   const hasRM = names.includes("Reading Materials");
+  const activeAIFlags = S.ai_flag_defs.filter(f=>f.on);
+  const activePortrait = S.portrait_defs.filter(f=>f.on);
+  const hasExt = S.external_partner_def.on;
+  const activeEng = S.engagement_defs.filter(f=>f.on);
   const head = [
     "Source File","Department","Level","Course","Course Title","Credit Hours",
     "Section","Semester","Year","Meeting Pattern","Location","Instructor","Classification","Verified",
@@ -1619,7 +1625,12 @@ document.getElementById("csvBtn").onclick = () => {
     ...BLOOM_LEVELS.map(b=>"Bloom: "+b),
     ...nonRM,
     ...(hasRM?["Textbook Required","Articles Required"]:[]),
-    "Essential Skills Evidence","NACE Evidence","AI Uncertainty Flags"
+    "Essential Skills Evidence","NACE Evidence","AI Uncertainty Flags",
+    ...activeAIFlags.map(f=>"AI: "+f.name),
+    ...(activeAIFlags.length?["AI Behind"]:[]),
+    ...activePortrait.map(f=>"Portrait: "+f.name),
+    ...(hasExt?["External Partners","External Partner Name"]:[]),
+    ...activeEng.map(f=>"Eng: "+f.name)
   ];
   const csvCell = v => '"' + String(v==null?"":v).replace(/"/g,'""') + '"';
   const lines = [head.map(csvCell).join(",")];
@@ -1636,7 +1647,12 @@ document.getElementById("csvBtn").onclick = () => {
       ...(hasRM?[tb,ar]:[]),
       r.skills.map(s=>s.skill+": "+s.evidence).join(" | "),
       (r.nace_skills||[]).map(s=>s.skill+": "+s.evidence).join(" | "),
-      r.flags.join("; ")
+      r.flags.join("; "),
+      ...activeAIFlags.map(f=>((r.ai_flags||{})[f.key]||{}).value||""),
+      ...(activeAIFlags.length?[isAIBehind(r)?"Yes":"No"]:[]),
+      ...activePortrait.map(f=>((r.ai_portrait||{})[f.key]||{}).level||""),
+      ...(hasExt?[(r.external_partners||{}).value||"",(r.external_partners||{}).partner_name||""]:[]),
+      ...activeEng.map(f=>((r.engagement||{})[f.key]||{}).intensity||"")
     ].map(csvCell).join(","));
   }
   download("syllabus-export-"+new Date().toISOString().slice(0,10)+".csv", "\uFEFF"+lines.join("\r\n"), "text/csv");
@@ -1645,6 +1661,10 @@ document.getElementById("xlsxBtn").onclick = () => {
   const names = activeFieldNames();
   const nonRM = names.filter(n=>n!=="Reading Materials");
   const hasRM = names.includes("Reading Materials");
+  const activeAIFlags = S.ai_flag_defs.filter(f=>f.on);
+  const activePortrait = S.portrait_defs.filter(f=>f.on);
+  const hasExt = S.external_partner_def.on;
+  const activeEng = S.engagement_defs.filter(f=>f.on);
   const head = [
     "Source File","Department","Level","Course","Course Title","Credit Hours",
     "Section","Semester","Year","Meeting Pattern","Location","Instructor","Classification","Verified",
@@ -1653,7 +1673,12 @@ document.getElementById("xlsxBtn").onclick = () => {
     ...BLOOM_LEVELS.map(b=>"Bloom: "+b),
     ...nonRM,
     ...(hasRM?["Textbook Required","Articles Required"]:[]),
-    "Essential Skills Evidence","NACE Evidence","AI Uncertainty Flags"
+    "Essential Skills Evidence","NACE Evidence","AI Uncertainty Flags",
+    ...activeAIFlags.map(f=>"AI: "+f.name),
+    ...(activeAIFlags.length?["AI Behind"]:[]),
+    ...activePortrait.map(f=>"Portrait: "+f.name),
+    ...(hasExt?["External Partners","External Partner Name"]:[]),
+    ...activeEng.map(f=>"Eng: "+f.name)
   ];
   const data = [head];
   for(const r of S.rows.filter(rowMatches)){
@@ -1669,7 +1694,12 @@ document.getElementById("xlsxBtn").onclick = () => {
       ...(hasRM?[tb,ar]:[]),
       r.skills.map(s=>s.skill+": "+s.evidence).join(" | "),
       (r.nace_skills||[]).map(s=>s.skill+": "+s.evidence).join(" | "),
-      r.flags.join("; ")
+      r.flags.join("; "),
+      ...activeAIFlags.map(f=>((r.ai_flags||{})[f.key]||{}).value||""),
+      ...(activeAIFlags.length?[isAIBehind(r)?"Yes":"No"]:[]),
+      ...activePortrait.map(f=>((r.ai_portrait||{})[f.key]||{}).level||""),
+      ...(hasExt?[(r.external_partners||{}).value||"",(r.external_partners||{}).partner_name||""]:[]),
+      ...activeEng.map(f=>((r.engagement||{})[f.key]||{}).intensity||"")
     ]);
   }
   const ws = XLSX.utils.aoa_to_sheet(data);
@@ -2202,6 +2232,98 @@ function generateReport(){
     </div>`;
   }).join("");
 
+  // --- AI Baseline section ---
+  const repActiveFlags = S.ai_flag_defs.filter(f=>f.on);
+  let aiFlagsHtml = "";
+  if(repActiveFlags.length){
+    const FLAG_RANK = {"yes":3,"no":2,"not stated":1};
+    const aiCMap = new Map();
+    for(const r of rows){
+      if(!aiCMap.has(r.course)) aiCMap.set(r.course,{});
+      const cm = aiCMap.get(r.course);
+      for(const f of repActiveFlags){
+        const v = (((r.ai_flags||{})[f.key]||{}).value||"not stated").toLowerCase();
+        const ex = (cm[f.key]||"not stated").toLowerCase();
+        if((FLAG_RANK[v]||0)>(FLAG_RANK[ex]||0)) cm[f.key]=v;
+      }
+    }
+    const totalC = aiCMap.size;
+    const withPolicy = [...aiCMap.values()].filter(m=>(m.ai_policy_stated||"").toLowerCase()==="yes").length;
+    const withAILO   = [...aiCMap.values()].filter(m=>(m.ai_in_learning_outcomes||"").toLowerCase()==="yes").length;
+    const aiBehindList = [...aiCMap.entries()].filter(([,flags])=>{
+      return isAIBehind({ai_flags:Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,{value:v}]))});
+    });
+    const statCards3 = [
+      [withPolicy+"/"+totalC,"Have AI Policy"],
+      [aiBehindList.length+"/"+totalC,'Flagged "Behind"'],
+      [withAILO+"/"+totalC,"AI in Learning Outcomes"]
+    ].map(([n,l])=>`<div style="border:1px solid #ddd;border-radius:5px;padding:10px;text-align:center"><div style="font-size:15pt;font-weight:700;color:#BE0000">${n}</div><div style="font-size:8.5pt;color:#666;margin-top:3px">${l}</div></div>`).join("");
+    const FlagIco = v=>{ const lv=(v||"").toLowerCase(); return lv==="yes"?`<span style="color:#1a7f37;font-weight:700">✓</span>`:lv==="no"?`<span style="color:#c62828">✗</span>`:`<span style="color:#ccc">—</span>`; };
+    const sortedAI = [...aiCMap.entries()].sort((a,b)=>{
+      const aB=isAIBehind({ai_flags:Object.fromEntries(Object.entries(a[1]).map(([k,v])=>[k,{value:v}]))})?1:0;
+      const bB=isAIBehind({ai_flags:Object.fromEntries(Object.entries(b[1]).map(([k,v])=>[k,{value:v}]))})?1:0;
+      return bB-aB||a[0].localeCompare(b[0]);
+    });
+    const aiTableRows = sortedAI.map(([course,flags])=>{
+      const behind = isAIBehind({ai_flags:Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,{value:v}]))});
+      return `<tr style="${behind?"background:#fff8f8":""}"><td style="font-size:8pt">${esc(course)}</td>${repActiveFlags.map(f=>`<td style="text-align:center">${FlagIco(flags[f.key])}</td>`).join("")}<td style="text-align:center">${behind?`<span style="color:#c62828;font-weight:700">⚑</span>`:`<span style="color:#ccc">—</span>`}</td></tr>`;
+    }).join("");
+    aiFlagsHtml = `<h2>AI Integration Baseline</h2>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px">${statCards3}</div>
+<table><thead><tr><th>Course</th>${repActiveFlags.map(f=>`<th style="text-align:center;font-size:7.5pt">${esc(f.name)}</th>`).join("")}<th style="text-align:center;font-size:7.5pt">Behind</th></tr></thead><tbody>${aiTableRows}</tbody></table>`;
+  }
+
+  // --- Portrait section ---
+  const repPortrait = S.portrait_defs.filter(f=>f.on);
+  let portraitHtml = "";
+  if(repPortrait.length){
+    const PORT_RANK = {"high":4,"medium":3,"low":2,"not present":1,"":0};
+    const portMap = new Map();
+    for(const r of rows){
+      if(!portMap.has(r.course)) portMap.set(r.course,{});
+      const cm = portMap.get(r.course);
+      for(const f of repPortrait){
+        const v = (((r.ai_portrait||{})[f.key]||{}).level||"").toLowerCase();
+        const ex = (cm[f.key]||"").toLowerCase();
+        if((PORT_RANK[v]||0)>(PORT_RANK[ex]||0)) cm[f.key]=v;
+      }
+    }
+    const portCell = v=>{ const lv=(v||"").toLowerCase(); const bg=lv==="high"?"#2e7d32":lv==="medium"?"#558b2f":lv==="low"?"#c8e6c9":"#f4f4f4"; const col=(lv==="high"||lv==="medium")?"#fff":"#666"; const lbl=lv==="not present"?"Not present":lv?lv[0].toUpperCase()+lv.slice(1):"—"; return `<td style="text-align:center;background:${bg};color:${col};font-size:8pt">${lbl}</td>`; };
+    const portRows = [...portMap.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([c,rats])=>`<tr><td style="font-size:8pt">${esc(c)}</td>${repPortrait.map(f=>portCell(rats[f.key])).join("")}</tr>`).join("");
+    const summaryRow = repPortrait.map(f=>{ const vals=[...portMap.values()].map(m=>(m[f.key]||"").toLowerCase()); return `<td style="text-align:center;font-size:8pt">H:${vals.filter(v=>v==="high").length} M:${vals.filter(v=>v==="medium").length} L:${vals.filter(v=>v==="low").length}</td>`; }).join("");
+    portraitHtml = `<h2>AI Portrait Integration Ratings</h2>
+<p style="font-size:9.5pt;color:#666;margin-bottom:10px">Best integration level per course across all sections. Scale: Not present / Low / Medium / High.</p>
+<table><thead><tr><th>Course</th>${repPortrait.map(f=>`<th style="text-align:center;font-size:7.5pt">${esc(f.name)}</th>`).join("")}</tr></thead><tbody>${portRows}<tr style="font-weight:600;background:#f4f4f4;border-top:2px solid #ccc"><td style="font-size:8pt">Summary (H/M/L)</td>${summaryRow}</tr></tbody></table>`;
+  }
+
+  // --- Engagement section ---
+  const repEng = S.engagement_defs.filter(f=>f.on);
+  let engSectionHtml = "";
+  if(repEng.length){
+    const ENG_RANK_R = {"primary":4,"secondary":3,"incidental":2,"not present":1,"":0};
+    const engMap = new Map();
+    for(const r of rows){
+      if(!engMap.has(r.course)) engMap.set(r.course,{});
+      const cm = engMap.get(r.course);
+      for(const f of repEng){
+        const v = (((r.engagement||{})[f.key]||{}).intensity||"").toLowerCase();
+        const ex = (cm[f.key]||"").toLowerCase();
+        if((ENG_RANK_R[v]||0)>(ENG_RANK_R[ex]||0)) cm[f.key]=v;
+      }
+    }
+    const engDepts = [...new Set(rows.map(r=>r.dept||parseCourse(r.course).dept))].sort();
+    const engDeptRows = engDepts.map(dept=>{
+      const dc = [...new Set(rows.filter(r=>(r.dept||parseCourse(r.course).dept)===dept).map(r=>r.course))];
+      const cells = repEng.map(f=>{ const p=dc.filter(c=>{ const v=(engMap.get(c)||{})[f.key]||""; return v&&v!=="not present"; }).length; const pct=dc.length?Math.round(100*p/dc.length):0; const bg=pct===0?"":(pct<34?"#e8f5e9":pct<67?"#a5d6a7":"#4caf50"); const col=pct>=67?"#fff":""; return `<td style="text-align:center;background:${bg};color:${col}">${pct}%</td>`; }).join("");
+      return `<tr><td><strong>${esc(dept)}</strong></td><td style="text-align:center">${dc.length}</td>${cells}</tr>`;
+    }).join("");
+    const allEngC = [...engMap.keys()];
+    const engOverall = repEng.map(f=>{ const p=allEngC.filter(c=>{ const v=(engMap.get(c)||{})[f.key]||""; return v&&v!=="not present"; }).length; const pct=allEngC.length?Math.round(100*p/allEngC.length):0; const bg=pct===0?"":(pct<34?"#e8f5e9":pct<67?"#a5d6a7":"#4caf50"); const col=pct>=67?"#fff":""; return `<td style="text-align:center;font-weight:600;background:${bg};color:${col}">${pct}%</td>`; }).join("");
+    engSectionHtml = `<h2>Engagement Activities</h2>
+<p style="font-size:9.5pt;color:#666;margin-bottom:10px">% of unique courses per department with any evidence of each activity (Primary, Secondary, or Incidental).</p>
+<table><thead><tr><th>Dept</th><th style="text-align:center">Courses</th>${repEng.map(f=>`<th style="text-align:center;font-size:7pt">${esc(f.name.slice(0,18))}</th>`).join("")}</tr></thead><tbody>${engDeptRows}<tr style="font-weight:600;background:#f4f4f4;border-top:2px solid #ccc"><td>All</td><td style="text-align:center">${allEngC.length}</td>${engOverall}</tr></tbody></table>`;
+  }
+
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
 <title>Curriculum Report — DESB</title>
 <style>
@@ -2248,6 +2370,9 @@ ${heatRows}
 <h2>Bloom's Taxonomy Distribution</h2>
 <p style="font-size:9.5pt;color:#666;margin-bottom:14px">Unique courses with evidence of each cognitive level in learning outcomes and assessments.</p>
 ${bloomHtml}
+${aiFlagsHtml}
+${portraitHtml}
+${engSectionHtml}
 
 <div style="font-size:8.5pt;color:#bbb;margin-top:36px;border-top:1px solid #eee;padding-top:8px">
   DESB Curriculum Analyzer &nbsp;·&nbsp; All skill tags are AI inferences — verify against source syllabi before reporting externally.
@@ -2262,6 +2387,16 @@ ${bloomHtml}
 document.getElementById("reportBtn").onclick = generateReport;
 
 /* ---------- settings ---------- */
+function updateCostEstimate(){
+  const el = document.getElementById("costEstimate");
+  const queued = S.queue.filter(q=>q.status==="queued"||q.status==="error").length;
+  if(!queued){ el.textContent = ""; return; }
+  const model = localStorage.getItem("sa_model")||"claude-sonnet-4-6";
+  const isHaiku = model.includes("haiku");
+  const [lo, hi] = isHaiku ? [0.01, 0.02] : [0.04, 0.08];
+  const loT = (lo*queued).toFixed(2), hiT = (hi*queued).toFixed(2);
+  el.textContent = `${queued} file${queued!==1?"s":""} queued · est. ~$${loT}–$${hiT} with ${isHaiku?"Haiku":"Sonnet"} (rough estimate)`;
+}
 function updateApiNudge(){
   const missing = !localStorage.getItem("sa_apiKey");
   document.getElementById("apiKeyNudge").style.display = missing ? "flex" : "none";
@@ -2298,6 +2433,7 @@ document.getElementById("saveSettingsBtn").onclick = () => {
   localStorage.setItem("sa_model", document.getElementById("modelSelect").value);
   document.getElementById("settingsMsg").textContent = "Saved.";
   updateApiNudge();
+  updateCostEstimate();
 };
 document.getElementById("wipeBtn").onclick = () => {
   if(confirm("Erase all rows, fields, and the API key stored in this browser? Saved database files are unaffected.")){
