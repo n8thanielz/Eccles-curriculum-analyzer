@@ -92,6 +92,7 @@
   <button data-tab="dashboard">Dashboard</button>
   <button data-tab="coverage">Coverage Analysis</button>
   <button data-tab="aimatrix">AI Matrix</button>
+  <button data-tab="engagement">Engagement</button>
   <button data-tab="fields">Fields</button>
   <button data-tab="settings">Settings</button>
   <button data-tab="help">Help</button>
@@ -235,6 +236,29 @@
   </div>
 </div>
 
+<div class="tab" id="tab-engagement">
+  <div id="engDraftBanner" style="background:#fffbe6;border:1px solid #f0c040;border-radius:6px;padding:10px 16px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+    <span style="font-size:13px"><strong>Draft definitions — pending dean's team review.</strong> These activity categories use placeholder definitions. Re-extract syllabi after definitions are confirmed to get accurate results.</span>
+    <button class="secondary" id="engDismissDraftBtn" style="white-space:nowrap;font-size:12px">Mark as Confirmed</button>
+  </div>
+  <div class="card">
+    <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
+      <select id="engSemFilter"><option value="">All semesters</option></select>
+      <select id="engDeptFilter"><option value="">All departments</option></select>
+      <select id="engLevelFilter"><option value="">All levels</option></select>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+        <span style="font-size:13px;font-weight:500;color:#555">View:</span>
+        <button class="secondary btn-active" id="engPresenceBtn" style="padding:4px 12px;font-size:13px">Presence</button>
+        <button class="secondary" id="engIntensityBtn" style="padding:4px 12px;font-size:13px">Intensity</button>
+        <button class="secondary" id="engCsvBtn" style="padding:4px 12px;font-size:13px">Export CSV</button>
+      </div>
+    </div>
+    <div id="engSummaryBar" style="font-size:13px;color:#555;margin-bottom:10px"></div>
+    <p class="small" style="margin-bottom:8px">Rows = unique course numbers. For courses with multiple sections, highest intensity wins. Click any cell to see evidence. <strong>Presence view:</strong> Yes = any intensity other than Not present.</p>
+    <div style="overflow:auto;max-height:65vh"><table id="engTable"><thead></thead><tbody></tbody></table></div>
+  </div>
+</div>
+
 <div class="tab" id="tab-fields">
   <div class="card">
     <details open>
@@ -272,6 +296,16 @@
       <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">External Partner Engagement</h2><span class="small" style="margin-left:12px;font-weight:400">Flags courses with real-world industry or community partners</span></summary>
       <p class="small" style="margin:12px 0 8px">Yes if students engage directly with an organization outside the university (site visits, client projects, sponsored competitions). Guest speakers alone default to No, but are captured in evidence so the rule can be revisited. Toggle the field off to exclude it from extraction.</p>
       <div id="extPartnerDefPanel"></div>
+    </details>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <details open>
+      <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">Engagement Activities</h2><span id="engDraftBadge" style="margin-left:8px;background:#f0c040;color:#7a5a00;font-size:11px;font-weight:600;padding:1px 7px;border-radius:10px;vertical-align:middle">Draft</span><span class="small" style="margin-left:12px;font-weight:400">8 activity types tracked across courses (see Engagement tab)</span></summary>
+      <p class="small" style="margin:12px 0 10px">Rate each activity using the same scale as skills: <strong>Primary</strong> = central graded component; <strong>Secondary</strong> = at least one graded use; <strong>Incidental</strong> = present but ungraded; <strong>Not present</strong> = no evidence. The Engagement tab derives a Presence (Yes/No) view. Edit definitions to change what the AI looks for.</p>
+      <table id="engDefsTable"><thead><tr><th style="width:40px">On</th><th style="width:260px">Activity name</th><th>Definition (what the AI looks for)</th></tr></thead><tbody></tbody></table>
+      <div class="toolbar" style="margin-top:12px">
+        <button class="secondary" id="resetEngDefsBtn">Restore Default Definitions</button>
+      </div>
     </details>
   </div>
 </div>
@@ -371,6 +405,16 @@ const DEFAULT_PORTRAIT_DEFS = [
   {on:true, key:"ai_adaptability", name:"Adaptability and Continuous Learning",
    def:"Rate how deeply this course develops students' ability to learn and evaluate emerging AI tools and capabilities. Look for: exploring or comparing multiple AI tools, reflecting on AI mistakes, evaluating new tools, staying current with AI developments, entrepreneurial use of AI. Portrait sections: Curious and Adaptable; Entrepreneurial and Growth-Oriented. Rule: a boilerplate AI policy statement alone never scores above Low."},
 ];
+const DEFAULT_ENGAGEMENT_DEFS = [
+  {on:true, key:"case_discussion",        name:"Case-Based Discussion",          def:"Rate whether this course uses case-based discussion — a class session built around analyzing a written business case or real company scenario, where students discuss decisions and outcomes together. Primary = several sessions or a major graded component center on case analysis. Secondary = at least one graded case discussion. Incidental = a case is mentioned but not central. Not present = no evidence."},
+  {on:true, key:"simulation_game",        name:"Simulations or Games",            def:"Rate whether students make decisions in a simulated environment or structured game (business simulations, market simulations, role-play decision games). Primary = a major graded simulation runs throughout the course. Secondary = at least one graded simulation or game. Incidental = referenced but not graded. Not present = no evidence."},
+  {on:true, key:"peer_review",            name:"Peer Review / Feedback",          def:"Rate whether students formally evaluate and give structured feedback on classmates' work (written, oral, or project). Informal in-class reactions do not count. Primary = peer review is a recurring, graded component. Secondary = at least one graded peer review activity. Incidental = mentioned but ungraded. Not present = no evidence."},
+  {on:true, key:"group_project",          name:"Group Projects / Team Learning",  def:"Rate whether the course requires graded team work or uses a team-based learning structure. Primary = a substantial team project is the central assessment. Secondary = at least one graded team assignment. Incidental = students work in groups informally. Not present = no evidence."},
+  {on:true, key:"experiential_fieldwork", name:"Experiential Field Work",         def:"Rate whether students learn outside the classroom — site visits, company tours, field observations, or field research. Primary = fieldwork is a major graded requirement. Secondary = at least one graded field activity. Incidental = mentioned as optional or minor. Not present = no evidence."},
+  {on:true, key:"presentation",           name:"Presentation-Based Assignments",  def:"Rate whether the course requires graded oral presentations — individual or team (pitches, poster sessions, final presentations). Primary = presentations are a major graded component. Secondary = at least one graded presentation. Incidental = presentations mentioned but not graded. Not present = no evidence."},
+  {on:true, key:"debate",                 name:"Debate",                          def:"Rate whether the course uses structured debate — students or teams formally defend assigned positions, distinct from open discussion. Primary = debate is a major graded component. Secondary = at least one graded debate. Incidental = debate mentioned but ungraded. Not present = no evidence."},
+  {on:true, key:"case_competition",       name:"Case Competition",                def:"Rate whether teams solve a case and present to judges in a formal competition (internal or external), with a competitive format distinct from regular in-class case discussion. Primary = the course is built around a case competition. Secondary = at least one case competition is a graded requirement. Incidental = referenced but minor. Not present = no evidence."},
+];
 const DEFAULT_AI_FLAG_DEFS = [
   {on:true, key:"ai_policy_stated",         name:"AI Policy Stated",           def:"Yes if the syllabus has any explicit statement about student use of generative AI tools (ChatGPT, Claude, Copilot, etc.), even one sentence. A generic academic integrity statement that never mentions AI is No."},
   {on:true, key:"ai_in_learning_outcomes",  name:"AI in Learning Outcomes",    def:"Yes only if AI appears in the formal learning outcomes or objectives list. AI mentioned elsewhere in the syllabus does not count here."},
@@ -388,7 +432,7 @@ const DEFAULT_FIELDS = [
  {on:true,name:"Additional Required Materials",def:"List every subscription, software application, or other required material students must purchase or access — one item per line. Include: paid subscription services (e.g., Wall Street Journal, Bloomberg, Harvard Business Review, Capsim), specific software or digital tools students must obtain (e.g., Excel, Python, R, Tableau, SPSS; exclude standard university platforms like Canvas or CIS), and any other required items (e.g., financial calculator, lab kit, specialized equipment). Do not include textbooks or articles — those are captured in Reading Materials. Write 'None' if nothing additional is required."},
  {on:true,name:"Attendance Policy",def:"How attendance is tracked, whether it affects the grade, how many absences are allowed, and any notable exceptions process."}
 ];
-let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), ai_flag_defs: JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)), portrait_defs: JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_DEFS)), external_partner_def: JSON.parse(JSON.stringify(DEFAULT_EXTERNAL_PARTNER_DEF)), rows: [], queue: [] };
+let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), ai_flag_defs: JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)), portrait_defs: JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_DEFS)), external_partner_def: JSON.parse(JSON.stringify(DEFAULT_EXTERNAL_PARTNER_DEF)), engagement_defs: JSON.parse(JSON.stringify(DEFAULT_ENGAGEMENT_DEFS)), engagement_draft: true, rows: [], queue: [] };
 let running = false, stopFlag = false, reextractSources = [];
 const _h = localStorage.getItem("sa_hiddenCols");
 let hiddenCols = new Set(_h ? JSON.parse(_h) : ["Department","Credit Hrs","Classification","Extracted"]);
@@ -406,6 +450,10 @@ function migratePortraitDefs(defs){
 function migrateExternalPartnerDef(def){
   if(!def || typeof def !== 'object') return JSON.parse(JSON.stringify(DEFAULT_EXTERNAL_PARTNER_DEF));
   return Object.assign({}, DEFAULT_EXTERNAL_PARTNER_DEF, def);
+}
+function migrateEngagementDefs(defs){
+  const saved = new Map((defs||[]).map(d=>[d.key, d]));
+  return DEFAULT_ENGAGEMENT_DEFS.map(df => saved.has(df.key) ? Object.assign({}, df, saved.get(df.key)) : JSON.parse(JSON.stringify(df)));
 }
 function migrateFields(fields){
   const saved = new Map((fields||[]).filter(f=>!REMOVED_FIELDS.has(f.name)).map(f=>[f.name,f]));
@@ -435,6 +483,7 @@ function migrateRows(rows){
     if(r.ai_flags===undefined)         r.ai_flags={};
     if(r.ai_portrait===undefined)      r.ai_portrait={};
     if(r.external_partners===undefined) r.external_partners={};
+    if(r.engagement===undefined)       r.engagement={};
     if(r.classification===undefined) r.classification="";
     if(r.verified===undefined) r.verified=false;
   }
@@ -442,13 +491,13 @@ function migrateRows(rows){
 }
 function persist(){
   try{
-    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:3, fields:S.fields, ai_flag_defs:S.ai_flag_defs, portrait_defs:S.portrait_defs, external_partner_def:S.external_partner_def, rows:S.rows}));
+    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:4, fields:S.fields, ai_flag_defs:S.ai_flag_defs, portrait_defs:S.portrait_defs, external_partner_def:S.external_partner_def, engagement_defs:S.engagement_defs, engagement_draft:S.engagement_draft, rows:S.rows}));
     document.getElementById("storageWarn").style.display = "none";
   }catch(e){
     document.getElementById("storageWarn").style.display = "block";
   }
 }
-function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.portrait_defs = migratePortraitDefs(d.portrait_defs)||S.portrait_defs; S.external_partner_def = migrateExternalPartnerDef(d.external_partner_def)||S.external_partner_def; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
+function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.portrait_defs = migratePortraitDefs(d.portrait_defs)||S.portrait_defs; S.external_partner_def = migrateExternalPartnerDef(d.external_partner_def)||S.external_partner_def; S.engagement_defs = migrateEngagementDefs(d.engagement_defs)||S.engagement_defs; if(d.engagement_draft!==undefined) S.engagement_draft=d.engagement_draft; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
 const esc = s => String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const normalizeFlags = arr => (Array.isArray(arr)?arr:[]).map(f=>typeof f==='string'?f:(f.field||f.name||Object.keys(f)[0]||String(f)));
@@ -472,7 +521,8 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if(b.dataset.tab==="dashboard") renderDashboard();
   if(b.dataset.tab==="coverage") renderCoverage();
   if(b.dataset.tab==="aimatrix") renderAIMatrix();
-  if(b.dataset.tab==="fields"){ renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); }
+  if(b.dataset.tab==="engagement") renderEngagement();
+  if(b.dataset.tab==="fields"){ renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); renderEngagementDefs(); }
 });
 
 /* ---------- upload & queue ---------- */
@@ -552,10 +602,13 @@ function buildSystemPrompt(){
   const epDef = S.external_partner_def;
   const epBlock = epDef.on ? `\n\nAlso assess external partner engagement. Answer "Yes", "No", or "not stated" (if the syllabus is completely silent). If Yes, extract the partner name if the syllabus states one. The definition:\n- "external_partners": ${epDef.def}` : "";
   const epShape = epDef.on ? `,"external_partners":{"value":"Yes|No|not stated","partner_name":"","evidence":""}` : `,"external_partners":{}`;
+  const activeEng = S.engagement_defs.filter(f=>f.on);
+  const engBlock = activeEng.length ? `\n\nAlso assess these engagement activity types. For each, rate its intensity using exactly one of: "Primary" (the activity is a central, heavily graded component of the course), "Secondary" (at least one graded component uses this activity), "Incidental" (the activity is present but not graded), or "Not present" (no evidence in the syllabus). Include a brief evidence quote or paraphrase for any rating other than Not present:\n${activeEng.map(f=>`- "${f.key}": ${f.def}`).join("\n")}` : "";
+  const engShape = activeEng.length ? `,"engagement":{${activeEng.map(f=>`"${f.key}":{"intensity":"Primary|Secondary|Incidental|Not present","evidence":""}`).join(",")}}` : `,"engagement":{}`;
   return `You are extracting structured data from a university course syllabus for the David Eccles School of Business curriculum database.
 
 Extract the following custom fields. Follow each definition exactly:
-${fieldLines}${flagBlock}${portraitBlock}${epBlock}
+${fieldLines}${flagBlock}${portraitBlock}${epBlock}${engBlock}
 
 Also extract these standard items:
 - course_number (e.g. "ACCTG 3100"), course_title (the full name of the course, e.g. "Financial Accounting"), semester, year, instructor name — shared across all sections.
@@ -575,7 +628,7 @@ Rules:
 - Base everything strictly on the document.
 
 Return ONLY valid JSON, no markdown fences, in this exact shape:
-{"sections":[{"course_number":"","course_title":"","credit_hours":"","section":"","semester":"","year":"","instructor":"","meeting_pattern":"","location":"","fields":{${active.map(f=>`"${f.name}":""`).join(",")}},"durable_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"nace_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"blooms_levels":[],"confidence_flags":[]${flagShape}${portraitShape}${epShape}}]}`;
+{"sections":[{"course_number":"","course_title":"","credit_hours":"","section":"","semester":"","year":"","instructor":"","meeting_pattern":"","location":"","fields":{${active.map(f=>`"${f.name}":""`).join(",")}},"durable_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"nace_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"blooms_levels":[],"confidence_flags":[]${flagShape}${portraitShape}${epShape}${engShape}}]}`;
 }
 
 function buildHint(q){
@@ -660,6 +713,7 @@ document.getElementById("runBtn").onclick = async () => {
           ai_flags: (s.ai_flags && typeof s.ai_flags === 'object') ? s.ai_flags : {},
           ai_portrait: (s.ai_portrait && typeof s.ai_portrait === 'object') ? s.ai_portrait : {},
           external_partners: (s.external_partners && typeof s.external_partners === 'object') ? s.external_partners : {},
+          engagement: (s.engagement && typeof s.engagement === 'object') ? s.engagement : {},
           classification: "", verified: false,
           extractedAt: new Date().toISOString()
         });
@@ -870,6 +924,7 @@ document.getElementById("reextractFileInput").onchange = async (e) => {
           ai_flags: (s.ai_flags && typeof s.ai_flags === 'object') ? s.ai_flags : {},
           ai_portrait: (s.ai_portrait && typeof s.ai_portrait === 'object') ? s.ai_portrait : {},
           external_partners: (s.external_partners && typeof s.external_partners === 'object') ? s.external_partners : {},
+          engagement: (s.engagement && typeof s.engagement === 'object') ? s.engagement : {},
           classification: "", verified: false,
           extractedAt: new Date().toISOString()
         });
@@ -1074,7 +1129,7 @@ document.getElementById("detailReextractInput").onchange = async e => {
         skills:Array.isArray(s.durable_skills)?s.durable_skills.filter(k=>k&&k.skill):[],
         nace_skills:Array.isArray(s.nace_skills)?s.nace_skills.filter(k=>k&&k.skill):[],
         blooms:Array.isArray(s.blooms_levels)?s.blooms_levels.filter(b=>BLOOM_LEVELS.includes(b)):[],
-        flags:normalizeFlags(s.confidence_flags), ai_flags:(s.ai_flags && typeof s.ai_flags==='object')?s.ai_flags:{}, ai_portrait:(s.ai_portrait && typeof s.ai_portrait==='object')?s.ai_portrait:{}, external_partners:(s.external_partners && typeof s.external_partners==='object')?s.external_partners:{}, classification:"", verified:false, extractedAt:new Date().toISOString() });
+        flags:normalizeFlags(s.confidence_flags), ai_flags:(s.ai_flags && typeof s.ai_flags==='object')?s.ai_flags:{}, ai_portrait:(s.ai_portrait && typeof s.ai_portrait==='object')?s.ai_portrait:{}, external_partners:(s.external_partners && typeof s.external_partners==='object')?s.external_partners:{}, engagement:(s.engagement && typeof s.engagement==='object')?s.engagement:{}, classification:"", verified:false, extractedAt:new Date().toISOString() });
     }
     persist();
     document.getElementById("detailModal").style.display = "none";
@@ -1274,6 +1329,168 @@ function renderExternalPartnerDef(){
   document.getElementById("extPartnerDef").onchange = e => { S.external_partner_def.def = e.target.value.trim(); persist(); };
 }
 
+/* ---------- engagement tab ---------- */
+let engView = 'presence';
+let _engCourseMap = new Map();
+const ENG_RANK = {"Primary":4,"Secondary":3,"Incidental":2,"Not present":1};
+
+function renderEngCell(intensity){
+  if(engView === 'presence'){
+    const present = intensity==="Primary"||intensity==="Secondary"||intensity==="Incidental";
+    return present
+      ? `<span style="background:#d4edda;color:#155724;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap">Yes</span>`
+      : `<span style="color:#ccc;font-size:13px">—</span>`;
+  }
+  const syms = {Primary:"●",Secondary:"●",Incidental:"○"};
+  const cls  = {Primary:"intensity-P",Secondary:"intensity-S",Incidental:"intensity-I"};
+  if(!intensity||intensity==="Not present"||intensity==="not stated") return `<span style="color:#ddd">—</span>`;
+  return `<span class="${cls[intensity]||""}" title="${intensity}">${syms[intensity]||"·"}</span>`;
+}
+
+function renderEngagement(){
+  const banner = document.getElementById("engDraftBanner");
+  if(banner) banner.style.display = S.engagement_draft ? "flex" : "none";
+  const badge = document.getElementById("engDraftBadge");
+  if(badge) badge.style.display = S.engagement_draft ? "" : "none";
+
+  const activeDefs = S.engagement_defs.filter(d=>d.on);
+  document.getElementById("engPresenceBtn").classList.toggle("btn-active", engView==='presence');
+  document.getElementById("engIntensityBtn").classList.toggle("btn-active", engView==='intensity');
+
+  const semSel   = document.getElementById("engSemFilter");
+  const deptSel  = document.getElementById("engDeptFilter");
+  const levelSel = document.getElementById("engLevelFilter");
+
+  const semSet = [...new Set(S.rows.map(r=>r.semester+" "+r.year))].sort();
+  const curSem = semSel.value;
+  semSel.innerHTML = '<option value="">All semesters</option>'+semSet.map(s=>`<option${s===curSem?" selected":""}>${esc(s)}</option>`).join("");
+  const deptSet = [...new Set(S.rows.map(r=>r.dept||parseCourse(r.course).dept))].sort();
+  const curDept = deptSel.value;
+  deptSel.innerHTML = '<option value="">All departments</option>'+deptSet.map(d=>`<option${d===curDept?" selected":""}>${esc(d)}</option>`).join("");
+  const lvlSet = [...new Set(S.rows.map(r=>r.level||"Other"))].sort();
+  const curLvl = levelSel.value;
+  levelSel.innerHTML = '<option value="">All levels</option>'+lvlSet.map(l=>`<option${l===curLvl?" selected":""}>${esc(l)}</option>`).join("");
+
+  const sem=semSel.value, dept=deptSel.value, lvl=levelSel.value;
+  const rows = S.rows.filter(r=>
+    (!sem  ||(r.semester+" "+r.year)===sem)&&
+    (!dept ||(r.dept||parseCourse(r.course).dept)===dept)&&
+    (!lvl  ||(r.level||"Other")===lvl)
+  );
+
+  // Aggregate per unique course — highest intensity wins across sections
+  const courseMap = new Map();
+  for(const r of rows){
+    if(!courseMap.has(r.course)) courseMap.set(r.course,{dept:r.dept||parseCourse(r.course).dept,level:r.level||"Other",title:r.title||"",activities:{}});
+    const cm = courseMap.get(r.course);
+    for(const def of activeDefs){
+      const entry = (r.engagement||{})[def.key]||{};
+      const intensity = entry.intensity||"Not present";
+      const rank = ENG_RANK[intensity]||0;
+      if(!cm.activities[def.key]||(ENG_RANK[cm.activities[def.key].intensity]||0)<rank){
+        cm.activities[def.key]={intensity, evidence:entry.evidence||""};
+      }
+    }
+  }
+  _engCourseMap = courseMap;
+
+  // Build table header
+  const thead = document.querySelector("#engTable thead");
+  const tbody = document.querySelector("#engTable tbody");
+  thead.innerHTML = `<tr><th style="min-width:140px">Course</th>${activeDefs.map(d=>`<th style="text-align:center;font-size:11px;max-width:80px;white-space:normal;vertical-align:bottom;line-height:1.3;padding:6px 4px" title="${esc(d.name)}">${esc(d.name)}</th>`).join("")}</tr>`;
+  tbody.innerHTML = "";
+
+  if(!courseMap.size){
+    tbody.innerHTML=`<tr><td colspan="${activeDefs.length+1}" style="text-align:center;padding:32px;color:#888">${S.rows.length?"No data for selected filters.":"No syllabi extracted yet."}</td></tr>`;
+    document.getElementById("engSummaryBar").textContent="";
+    return;
+  }
+
+  // Group by dept
+  const deptGroups = new Map();
+  for(const [course,cm] of courseMap){
+    if(!deptGroups.has(cm.dept)) deptGroups.set(cm.dept,[]);
+    deptGroups.get(cm.dept).push([course,cm]);
+  }
+  for(const [deptName, courses] of [...deptGroups.entries()].sort(([a],[b])=>a.localeCompare(b))){
+    const deptRow = document.createElement("tr");
+    deptRow.innerHTML = `<td colspan="${activeDefs.length+1}" style="background:#f4f4f4;font-weight:600;font-size:13px;padding:6px 10px">${esc(deptName)} (${courses.length})</td>`;
+    tbody.appendChild(deptRow);
+    for(const [course,cm] of courses.sort(([a],[b])=>a.localeCompare(b))){
+      const tr = document.createElement("tr");
+      let h=`<td style="font-size:13px"><strong>${esc(course)}</strong><span style="display:block;font-size:11px;color:#888">${esc(cm.title)}</span></td>`;
+      for(const def of activeDefs){
+        const a = cm.activities[def.key]||{intensity:"Not present",evidence:""};
+        h+=`<td style="text-align:center;cursor:pointer;padding:6px 4px" data-eng-course="${esc(course)}" data-eng-key="${esc(def.key)}">${renderEngCell(a.intensity)}</td>`;
+      }
+      tr.innerHTML=h;
+      tbody.appendChild(tr);
+    }
+  }
+
+  // Summary bar
+  const total = courseMap.size;
+  const parts = activeDefs.map(def=>{
+    const n = [...courseMap.values()].filter(cm=>(ENG_RANK[(cm.activities[def.key]||{}).intensity]||0)>1).length;
+    return `<strong>${n}</strong>/${total} ${esc(def.name)}`;
+  });
+  document.getElementById("engSummaryBar").innerHTML = parts.join(" &nbsp;·&nbsp; ");
+}
+
+function renderEngagementDefs(){
+  const tb = document.querySelector("#engDefsTable tbody");
+  if(!tb) return;
+  tb.innerHTML="";
+  S.engagement_defs.forEach(f=>{
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td><input type="checkbox" ${f.on?"checked":""}></td>
+      <td style="font-size:13px;font-weight:500">${esc(f.name)}</td>
+      <td><textarea class="field-def" style="min-height:54px;width:100%;resize:vertical">${esc(f.def)}</textarea></td>`;
+    const chk=tr.querySelector("input[type=checkbox]");
+    const defI=tr.querySelector("textarea");
+    chk.onchange  = ()=>{ f.on=chk.checked;       persist(); };
+    defI.onchange = ()=>{ f.def=defI.value.trim(); persist(); };
+    tb.appendChild(tr);
+  });
+}
+document.getElementById("engPresenceBtn").onclick  = ()=>{ engView='presence';  renderEngagement(); };
+document.getElementById("engIntensityBtn").onclick = ()=>{ engView='intensity'; renderEngagement(); };
+["engSemFilter","engDeptFilter","engLevelFilter"].forEach(id=>document.getElementById(id).onchange=renderEngagement);
+document.getElementById("engDismissDraftBtn").onclick = ()=>{
+  if(confirm("Mark engagement activity definitions as confirmed? The yellow 'Draft' label will be hidden.")) {
+    S.engagement_draft=false; persist(); renderEngagement();
+    const badge=document.getElementById("engDraftBadge"); if(badge) badge.style.display="none";
+  }
+};
+document.getElementById("resetEngDefsBtn").onclick = ()=>{
+  if(confirm("Restore default engagement activity definitions? Your edits will be lost (existing row data is unaffected).")){
+    S.engagement_defs=JSON.parse(JSON.stringify(DEFAULT_ENGAGEMENT_DEFS)); persist(); renderEngagementDefs();
+  }
+};
+document.querySelector("#engTable tbody").addEventListener("click", e=>{
+  const td=e.target.closest("[data-eng-course]"); if(!td) return;
+  const course=td.dataset.engCourse, key=td.dataset.engKey;
+  if(!_engCourseMap.has(course)) return;
+  const a=(_engCourseMap.get(course).activities[key])||{intensity:"Not present",evidence:""};
+  const def=S.engagement_defs.find(d=>d.key===key);
+  const ev=a.evidence||"No evidence recorded.";
+  const lc={"Primary":"#1a5c26","Secondary":"#7a3c00","Incidental":"#555","Not present":"#888"}[a.intensity]||"#aaa";
+  showPopover(td,`<strong>${esc(def?.name||key)}</strong><br><span style="color:${lc};font-weight:600">${esc(a.intensity||"Not present")}</span><hr style="margin:6px 0;border:none;border-top:1px solid #eee">${esc(ev)}`);
+});
+document.getElementById("engCsvBtn").onclick = ()=>{
+  const defs=S.engagement_defs.filter(d=>d.on);
+  const csvCell=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+  const presHdr=defs.map(d=>d.name+" (Presence)");
+  const intHdr =defs.map(d=>d.name+" (Intensity)");
+  const lines=[["Course","Dept","Level",...presHdr,...intHdr].map(csvCell).join(",")];
+  for(const [course,cm] of _engCourseMap){
+    const pres=defs.map(d=>{ const i=(cm.activities[d.key]||{}).intensity||"Not present"; return (ENG_RANK[i]||0)>1?"Yes":"No"; });
+    const ints=defs.map(d=>(cm.activities[d.key]||{}).intensity||"Not analyzed");
+    lines.push([course,cm.dept,cm.level,...pres,...ints].map(csvCell).join(","));
+  }
+  download("engagement-"+new Date().toISOString().slice(0,10)+".csv","﻿"+lines.join("\r\n"),"text/csv");
+};
+
 /* ---------- save / load / export ---------- */
 function download(name, content, type){
   const a = document.createElement("a");
@@ -1305,7 +1522,7 @@ document.getElementById("dbFileInput").onchange = async e => {
     const merge = S.rows.length && confirm("OK = MERGE the file's rows into what's already loaded.\nCancel = REPLACE everything with the file.");
     if(merge){ const ids = new Set(S.rows.map(r=>r.id)); migrateRows(d.rows).forEach(r=>{ if(!ids.has(r.id)) S.rows.push(r); }); }
     else { S.rows = migrateRows(d.rows); S.fields = migrateFields(d.fields) || S.fields; }
-    persist(); renderResults(); renderFields(); renderSkills(); renderDashboard(); renderCoverage();
+    persist(); renderResults(); renderFields(); renderSkills(); renderDashboard(); renderCoverage(); renderEngagement();
     alert("Loaded. "+S.rows.length+" rows in the database.");
   }catch(err){ alert("Could not load file: "+err.message); }
   e.target.value = "";
@@ -1956,7 +2173,7 @@ document.getElementById("wipeBtn").onclick = () => {
 restore();
 document.getElementById("apiKey").value = localStorage.getItem("sa_apiKey")||"";
 document.getElementById("modelSelect").value = localStorage.getItem("sa_model")||"claude-sonnet-4-6";
-renderQueue(); renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); renderAIMatrix(); updateApiNudge();
+renderQueue(); renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); renderEngagementDefs(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); renderAIMatrix(); renderEngagement(); updateApiNudge();
 </script>
 </body>
 </html>
