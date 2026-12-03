@@ -91,6 +91,7 @@
   <button data-tab="skills">Skills Matrix</button>
   <button data-tab="dashboard">Dashboard</button>
   <button data-tab="coverage">Coverage Analysis</button>
+  <button data-tab="aimatrix">AI Matrix</button>
   <button data-tab="fields">Fields</button>
   <button data-tab="settings">Settings</button>
   <button data-tab="help">Help</button>
@@ -206,6 +207,31 @@
     </div>
     <p class="small" style="margin-bottom:8px">Skills below the threshold are highlighted as coverage gaps. Each cell shows the number of unique courses with evidence / total courses in that department.</p>
     <div style="overflow:auto;max-height:65vh"><table id="covTable"><thead></thead><tbody></tbody></table></div>
+  </div>
+</div>
+
+<div class="tab" id="tab-aimatrix">
+  <div class="card">
+    <div class="toolbar" style="margin-bottom:8px">
+      <h2 style="flex:1;margin:0">AI Baseline Flags</h2>
+      <select id="aiSemFilter"><option value="">All semesters</option></select>
+      <select id="aiDeptFilter"><option value="">All departments</option></select>
+      <select id="aiClassFilter"><option value="">All classifications</option></select>
+      <label style="font-size:13px;white-space:nowrap;display:flex;align-items:center;gap:5px"><input type="checkbox" id="aiBehindOnly"> Behind only</label>
+      <button class="secondary" id="aiBaselineCsvBtn">Export CSV</button>
+    </div>
+    <div id="aiBaselineSummary"></div>
+    <p class="small" style="margin-bottom:8px">Rows = unique course numbers. <strong style="color:#1a7f37">✓</strong> = Yes &nbsp; <span style="color:#bbb">✗</span> = No &nbsp; — = not stated &nbsp; · = not yet analyzed. For courses with multiple sections, Yes wins if any section has Yes.</p>
+    <div style="overflow:auto;max-height:60vh"><table id="aiBaselineTable"><thead></thead><tbody></tbody></table></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <div class="toolbar" style="margin-bottom:8px">
+      <h2 style="flex:1;margin:0">Portrait Integration Ratings</h2>
+      <span class="small" style="color:#888">Uses the same filters above</span>
+      <button class="secondary" id="aiPortraitCsvBtn">Export CSV</button>
+    </div>
+    <p class="small" style="margin-bottom:8px">Rows = unique course numbers. Click any colored cell to see the AI's evidence and confidence rating. Summary row shows count of courses at each level per category.</p>
+    <div style="overflow:auto;max-height:60vh"><table id="aiPortraitTable"><thead></thead><tbody></tbody></table></div>
   </div>
 </div>
 
@@ -445,6 +471,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if(b.dataset.tab==="skills") renderSkills();
   if(b.dataset.tab==="dashboard") renderDashboard();
   if(b.dataset.tab==="coverage") renderCoverage();
+  if(b.dataset.tab==="aimatrix") renderAIMatrix();
   if(b.dataset.tab==="fields"){ renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); }
 });
 
@@ -1573,6 +1600,179 @@ document.getElementById("covClassFilter").onchange = renderCoverage;
 document.getElementById("gapThreshold").oninput = () => { document.getElementById("gapThreshNum").value = document.getElementById("gapThreshold").value; renderCoverage(); };
 document.getElementById("gapThreshNum").oninput = () => { const v = Math.min(100,Math.max(0,parseInt(document.getElementById("gapThreshNum").value)||0)); document.getElementById("gapThreshold").value = v; renderCoverage(); };
 
+/* ---------- AI matrix ---------- */
+let _aiCourseMap = new Map();
+
+function showPopover(anchor, html){
+  const existing = document.getElementById("_aiPop");
+  if(existing) existing.remove();
+  const pop = document.createElement("div");
+  pop.id = "_aiPop";
+  pop.style.cssText = "position:fixed;background:#fff;border:1px solid #ddd;border-radius:6px;padding:10px 14px;max-width:280px;font-size:12px;line-height:1.5;z-index:200;box-shadow:0 2px 8px rgba(0,0,0,.18)";
+  pop.innerHTML = html;
+  document.body.appendChild(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.min(r.left, window.innerWidth-294)+"px";
+  pop.style.top  = (r.bottom+4)+"px";
+  setTimeout(()=>document.addEventListener("click",()=>pop.remove(),{once:true,capture:true}),50);
+}
+
+function renderAIMatrix(){
+  const semSel  = document.getElementById("aiSemFilter");
+  const deptSel = document.getElementById("aiDeptFilter");
+  const clasSel = document.getElementById("aiClassFilter");
+
+  const semSet = [...new Set(S.rows.map(r=>r.semester+" "+r.year))].sort();
+  const curSem = semSel.value;
+  semSel.innerHTML = '<option value="">All semesters</option>'+semSet.map(s=>`<option${s===curSem?" selected":""}>${esc(s)}</option>`).join("");
+  const deptSet = [...new Set(S.rows.map(r=>r.dept||parseCourse(r.course).dept))].sort();
+  const curDept = deptSel.value;
+  deptSel.innerHTML = '<option value="">All departments</option>'+deptSet.map(d=>`<option${d===curDept?" selected":""}>${esc(d)}</option>`).join("");
+  const classSet = [...new Set(S.rows.map(r=>r.classification||"").filter(Boolean))].sort();
+  const curClas = clasSel.value;
+  clasSel.innerHTML = '<option value="">All classifications</option>'+classSet.map(c=>`<option${c===curClas?" selected":""}>${esc(c)}</option>`).join("");
+
+  const sem=semSel.value, dept=deptSel.value, classF=clasSel.value;
+  const behindOnly = document.getElementById("aiBehindOnly").checked;
+  const rows = S.rows.filter(r=>
+    (!sem   ||(r.semester+" "+r.year)===sem)&&
+    (!dept  ||(r.dept||parseCourse(r.course).dept)===dept)&&
+    (!classF||(r.classification||"")===classF)
+  );
+
+  const FLAG_RANK = {"Yes":3,"No":2,"not stated":1};
+  const PORT_RANK = {"High":4,"Medium":3,"Low":2,"Not present":1};
+  const courseMap = new Map();
+  for(const r of rows){
+    if(!courseMap.has(r.course)) courseMap.set(r.course,{dept:r.dept||parseCourse(r.course).dept,flags:{},portrait:{}});
+    const cm = courseMap.get(r.course);
+    for(const [k,e] of Object.entries(r.ai_flags||{})){
+      if(!cm.flags[k]||(FLAG_RANK[e.value]||0)>(FLAG_RANK[(cm.flags[k]||{}).value]||0)) cm.flags[k]=e;
+    }
+    for(const [k,e] of Object.entries(r.ai_portrait||{})){
+      if(!cm.portrait[k]||(PORT_RANK[e.level]||0)>(PORT_RANK[(cm.portrait[k]||{}).level]||0)) cm.portrait[k]=e;
+    }
+  }
+  _aiCourseMap = courseMap;
+
+  const activeFlags   = S.ai_flag_defs.filter(f=>f.on);
+  const activePortrait = S.portrait_defs.filter(f=>f.on);
+  const courses = [...courseMap.keys()].sort();
+
+  // --- Summary bar ---
+  const analyzed  = courses.filter(c=>Object.keys(courseMap.get(c).flags).length>0);
+  const nBehind   = courses.filter(c=>isAIBehind({ai_flags:courseMap.get(c).flags})).length;
+  const nNoPolicy = analyzed.filter(c=>((courseMap.get(c).flags.ai_policy_stated||{}).value||"")!=="Yes").length;
+  document.getElementById("aiBaselineSummary").innerHTML = !courses.length ? "" :
+    `<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;padding:8px 12px;background:#f9f9f9;border-radius:6px;border:1px solid #eee;margin-bottom:8px">
+      <span><strong style="color:#c62828">${nBehind}</strong> of ${courses.length} courses flagged as <strong>AI Behind</strong></span>
+      <span style="color:#ccc">|</span>
+      <span><strong>${nNoPolicy}</strong> of ${analyzed.length} analyzed courses have no AI policy</span>
+    </div>`;
+
+  // --- Part A: Baseline table ---
+  const F_SHORT={ai_policy_stated:"Policy",ai_in_learning_outcomes:"In Outcomes",ai_tools_required:"Tools Req.",ai_prohibition_primary:"Ban Primary",ai_covered_as_topic:"As Topic",ai_permitted_not_required:"Permitted"};
+  const tblA = document.getElementById("aiBaselineTable");
+  tblA.querySelector("thead").innerHTML = `<tr><th>Course</th><th>Dept</th>${activeFlags.map(f=>`<th style="text-align:center;width:70px;font-size:11px" title="${esc(f.name)}">${esc(F_SHORT[f.key]||f.name)}</th>`).join("")}<th style="text-align:center;width:84px;font-size:11px">AI Behind</th></tr>`;
+  const tbA = tblA.querySelector("tbody"); tbA.innerHTML="";
+  const displayCourses = behindOnly ? courses.filter(c=>isAIBehind({ai_flags:courseMap.get(c).flags})) : courses;
+  if(!displayCourses.length){
+    tbA.innerHTML=`<tr><td colspan="100" style="text-align:center;padding:32px;color:#888">${S.rows.length?(behindOnly?"No courses flagged as behind under current filters.":"No data for selected filters."):"No syllabi extracted yet."}</td></tr>`;
+  } else {
+    for(const course of displayCourses){
+      const cm = courseMap.get(course);
+      const isAnal = Object.keys(cm.flags).length>0;
+      const behind = isAIBehind({ai_flags:cm.flags});
+      const tr = document.createElement("tr");
+      if(behind) tr.style.background="#fff8f8";
+      let h=`<td>${esc(course)}</td><td style="color:#888;font-size:12px">${esc(cm.dept)}</td>`;
+      for(const f of activeFlags){
+        const e=cm.flags[f.key]||{}, val=e.value||"not analyzed";
+        const tip=e.evidence?esc(val+": "+e.evidence):esc(val);
+        let cell;
+        if(val==="Yes") cell=`<span style="color:#1a7f37;font-weight:700;font-size:16px" title="${tip}">✓</span>`;
+        else if(val==="No") cell=`<span style="color:#bbb;font-size:15px" title="${tip}">✗</span>`;
+        else if(val==="not stated") cell=`<span style="color:#ccc" title="not stated in syllabus">—</span>`;
+        else cell=`<span style="color:#e0e0e0;font-size:10px" title="not yet analyzed">·</span>`;
+        h+=`<td style="text-align:center">${cell}</td>`;
+      }
+      const behindHtml = !isAnal?`<span style="color:#ccc;font-size:11px">?</span>`
+        :behind?`<span style="color:#c62828;font-weight:700;font-size:11px">⚠ Behind</span>`
+        :`<span style="color:#1a7f37;font-size:11px">✓ OK</span>`;
+      h+=`<td style="text-align:center">${behindHtml}</td>`;
+      tr.innerHTML=h; tbA.appendChild(tr);
+    }
+  }
+
+  // --- Part B: Portrait table ---
+  const P_SHORT={ai_knowledge:"Knowledge",ai_human_collaboration:"Collaboration",ai_ethics_responsible:"Ethics",ai_adaptability:"Adaptability"};
+  const P_LABEL={"High":"High","Medium":"Med","Low":"Low","Not present":"None","not analyzed":"·"};
+  const P_CSS  ={"High":"portrait-high","Medium":"portrait-medium","Low":"portrait-low","Not present":"portrait-np","not analyzed":"portrait-na"};
+  const tblB = document.getElementById("aiPortraitTable");
+  tblB.querySelector("thead").innerHTML=`<tr><th>Course</th><th>Dept</th>${activePortrait.map(f=>`<th style="text-align:center;min-width:80px;font-size:11px" title="${esc(f.name)}">${esc(P_SHORT[f.key]||f.name)}</th>`).join("")}</tr>`;
+  const tbB = tblB.querySelector("tbody"); tbB.innerHTML="";
+  if(!courses.length){
+    tbB.innerHTML=`<tr><td colspan="100" style="text-align:center;padding:32px;color:#888">${S.rows.length?"No data for selected filters.":"No syllabi extracted yet."}</td></tr>`;
+  } else {
+    for(const course of courses){
+      const cm=courseMap.get(course);
+      const tr=document.createElement("tr"); tr.dataset.course=course;
+      let h=`<td>${esc(course)}</td><td style="color:#888;font-size:12px">${esc(cm.dept)}</td>`;
+      for(const f of activePortrait){
+        const e=cm.portrait[f.key]||{}, lv=e.level||"not analyzed";
+        const css=P_CSS[lv]||"portrait-na", lbl=P_LABEL[lv]||"·";
+        h+=`<td class="${css}" style="text-align:center;cursor:pointer;font-size:12px;padding:5px 4px" data-portrait-key="${esc(f.key)}">${lbl}</td>`;
+      }
+      tr.innerHTML=h; tbB.appendChild(tr);
+    }
+    // Summary row
+    const sumRow=document.createElement("tr");
+    sumRow.style.cssText="background:#f4f4f4;border-top:2px solid #ddd;font-size:11px";
+    let sumH=`<td style="font-weight:600;font-size:12px">All (${courses.length})</td><td></td>`;
+    for(const f of activePortrait){
+      const counts={High:0,Medium:0,Low:0,"Not present":0};
+      for(const c of courses){ const lv=(courseMap.get(c).portrait[f.key]||{}).level; if(lv&&counts[lv]!==undefined) counts[lv]++; }
+      sumH+=`<td style="text-align:center;padding:4px"><span class="portrait-high" style="display:inline-block;padding:1px 5px;border-radius:3px;margin:1px">${counts.High}H</span><span class="portrait-medium" style="display:inline-block;padding:1px 5px;border-radius:3px;margin:1px">${counts.Medium}M</span><span class="portrait-low" style="display:inline-block;padding:1px 5px;border-radius:3px;margin:1px">${counts.Low}L</span><span class="portrait-np" style="display:inline-block;padding:1px 5px;border-radius:3px;margin:1px">${counts["Not present"]}N</span></td>`;
+    }
+    sumRow.innerHTML=sumH; tbB.appendChild(sumRow);
+  }
+  // Portrait click → evidence popover
+  tblB.onclick = e => {
+    const td = e.target.closest("[data-portrait-key]"); if(!td) return;
+    const course = td.closest("tr").dataset.course;
+    const key = td.dataset.portraitKey;
+    if(!_aiCourseMap.has(course)) return;
+    const entry=(_aiCourseMap.get(course).portrait[key])||{};
+    const f=S.portrait_defs.find(p=>p.key===key); if(!f) return;
+    const level=entry.level||"not analyzed", ev=entry.evidence||"No evidence recorded.";
+    const conf=entry.confidence?` &middot; <em>${esc(entry.confidence)} confidence</em>`:"";
+    const lc={"High":"#1a5c26","Medium":"#7a3c00","Low":"#7a6000","Not present":"#888"}[level]||"#aaa";
+    showPopover(td,`<strong>${esc(f.name)}</strong><br><span style="color:${lc};font-weight:600">${esc(level)}</span>${conf}<hr style="margin:6px 0;border:none;border-top:1px solid #eee">${esc(ev)}`);
+  };
+}
+document.getElementById("aiBaselineCsvBtn").onclick = () => {
+  const flags=S.ai_flag_defs.filter(f=>f.on);
+  const csvCell=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+  const lines=[["Course","Dept",...flags.map(f=>f.name),"AI Behind"].map(csvCell).join(",")];
+  for(const [course,cm] of _aiCourseMap){
+    const isAnal=Object.keys(cm.flags).length>0;
+    const behind=isAnal?(isAIBehind({ai_flags:cm.flags})?"Yes":"No"):"Not analyzed";
+    lines.push([course,cm.dept,...flags.map(f=>(cm.flags[f.key]||{}).value||"Not analyzed"),behind].map(csvCell).join(","));
+  }
+  download("ai-baseline-"+new Date().toISOString().slice(0,10)+".csv","﻿"+lines.join("\r\n"),"text/csv");
+};
+document.getElementById("aiPortraitCsvBtn").onclick = () => {
+  const portrait=S.portrait_defs.filter(f=>f.on);
+  const csvCell=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+  const lines=[["Course","Dept",...portrait.map(f=>f.name),...portrait.map(f=>f.name+" Evidence")].map(csvCell).join(",")];
+  for(const [course,cm] of _aiCourseMap){
+    lines.push([course,cm.dept,...portrait.map(f=>(cm.portrait[f.key]||{}).level||"Not analyzed"),...portrait.map(f=>(cm.portrait[f.key]||{}).evidence||"")].map(csvCell).join(","));
+  }
+  download("ai-portrait-"+new Date().toISOString().slice(0,10)+".csv","﻿"+lines.join("\r\n"),"text/csv");
+};
+["aiSemFilter","aiDeptFilter","aiClassFilter"].forEach(id=>document.getElementById(id).onchange=renderAIMatrix);
+document.getElementById("aiBehindOnly").onchange=renderAIMatrix;
+
 /* ---------- report ---------- */
 function generateReport(){
   const skillView = document.getElementById("dashSkillView").value;
@@ -1756,7 +1956,7 @@ document.getElementById("wipeBtn").onclick = () => {
 restore();
 document.getElementById("apiKey").value = localStorage.getItem("sa_apiKey")||"";
 document.getElementById("modelSelect").value = localStorage.getItem("sa_model")||"claude-sonnet-4-6";
-renderQueue(); renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); updateApiNudge();
+renderQueue(); renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderExternalPartnerDef(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); renderAIMatrix(); updateApiNudge();
 </script>
 </body>
 </html>
