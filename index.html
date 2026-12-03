@@ -73,6 +73,11 @@
   .flag-val-yes { color:#1a7f37; font-weight:600; }
   .flag-val-no  { color:#888; }
   .flag-val-na  { color:#aaa; font-style:italic; }
+  .portrait-high { background:#c8e6c9; color:#1a5c26; font-weight:600; }
+  .portrait-medium { background:#ffe0b2; color:#7a3c00; font-weight:600; }
+  .portrait-low  { background:#fff9c4; color:#7a6000; font-weight:600; }
+  .portrait-np   { background:#f5f5f5; color:#888; }
+  .portrait-na   { background:#fff; color:#ccc; font-style:italic; }
 </style>
 </head>
 <body>
@@ -226,6 +231,16 @@
       </div>
     </details>
   </div>
+  <div class="card" style="margin-top:16px">
+    <details open>
+      <summary><span class="caret">▶</span> <h2 style="display:inline;font-size:16px">AI Portrait Integration Ratings</h2><span class="small" style="margin-left:12px;font-weight:400">How deeply each course builds the four AI competencies from the Portrait of an AI-Ready Graduate</span></summary>
+      <p class="small" style="margin:12px 0 10px">The AI rates each competency area: <strong>Not present</strong> = no evidence; <strong>Low</strong> = brief mention or one small assignment; <strong>Medium</strong> = several sessions/assignments or in a learning outcome; <strong>High</strong> = recurring thread with multiple graded assessments. Boilerplate policy text alone can never score above Low. Edit the definitions to change what the AI looks for.</p>
+      <table id="portraitDefsTable"><thead><tr><th style="width:40px">On</th><th style="width:240px">Category name</th><th>Definition (what the AI looks for)</th></tr></thead><tbody></tbody></table>
+      <div class="toolbar" style="margin-top:12px">
+        <button class="secondary" id="resetPortraitBtn">Restore Default Definitions</button>
+      </div>
+    </details>
+  </div>
 </div>
 
 <div class="tab" id="tab-settings">
@@ -309,6 +324,16 @@ function parseCourse(course){
   return {dept, level};
 }
 const NACE8_DEFS = "Career & Self-Development: proactively develop oneself and one's career through continual personal and professional learning, awareness of strengths and weaknesses, and networking; Communication: clearly and effectively exchange information, ideas, facts, and perspectives with persons inside and outside an organization; Critical Thinking: identify and respond to needs based on logical analysis of relevant information to make sound decisions; Equity & Inclusion: demonstrate awareness, attitude, knowledge, and skills to equitably engage and include people from diverse local and global cultures; Leadership: recognize and capitalize on personal and team strengths to achieve organizational goals; Professionalism: understand and demonstrate effective work habits and act in the interest of the larger community and workplace; Teamwork: build and maintain collaborative relationships to work effectively toward common goals while appreciating diverse viewpoints; Technology: understand and leverage technologies ethically to enhance efficiencies and accomplish goals";
+const DEFAULT_PORTRAIT_DEFS = [
+  {on:true, key:"ai_knowledge", name:"AI Knowledge and Understanding",
+   def:"Rate how deeply this course builds understanding of AI capabilities, limitations, and business applications. Look for: how AI models work, why they produce confidently wrong output, automation vs. augmentation vs. agency, AI-specific data risks (training bias, hallucination), AI governance and compliance in business. Portrait sections: AI and Digital Systems; Data and Decision-Making. Rule: a boilerplate AI policy statement alone never scores above Low."},
+  {on:true, key:"ai_human_collaboration", name:"Human-AI Collaboration",
+   def:"Rate how deeply this course develops students' ability to use AI effectively to enhance analysis, creativity, communication, and decision-making. Look for: assignments where students prompt, evaluate, and iterate on AI output; fact-checking or stress-testing AI work; choosing tools for a task; redesigning workflows with AI; human-in-the-loop checkpoints; AI as a brainstorming or analysis partner; AI-integrated portfolio projects. Portrait sections: Human-AI Collaboration; Critical Thinking and Judgment; Communication; Problem Solving. Rule: a boilerplate AI policy statement alone never scores above Low."},
+  {on:true, key:"ai_ethics_responsible", name:"Ethical and Responsible AI Use",
+   def:"Rate how deeply this course develops understanding of AI bias, privacy, transparency, and accountability. Look for: disclosure of AI use, bias in AI output, privacy and data stewardship, accountability for AI-assisted decisions, when NOT to use AI, keeping humans in the loop for consequential decisions. Portrait sections: Ethical and Responsible; Human-Centered; Data and Decision-Making. Rule: a boilerplate AI policy statement alone never scores above Low."},
+  {on:true, key:"ai_adaptability", name:"Adaptability and Continuous Learning",
+   def:"Rate how deeply this course develops students' ability to learn and evaluate emerging AI tools and capabilities. Look for: exploring or comparing multiple AI tools, reflecting on AI mistakes, evaluating new tools, staying current with AI developments, entrepreneurial use of AI. Portrait sections: Curious and Adaptable; Entrepreneurial and Growth-Oriented. Rule: a boilerplate AI policy statement alone never scores above Low."},
+];
 const DEFAULT_AI_FLAG_DEFS = [
   {on:true, key:"ai_policy_stated",         name:"AI Policy Stated",           def:"Yes if the syllabus has any explicit statement about student use of generative AI tools (ChatGPT, Claude, Copilot, etc.), even one sentence. A generic academic integrity statement that never mentions AI is No."},
   {on:true, key:"ai_in_learning_outcomes",  name:"AI in Learning Outcomes",    def:"Yes only if AI appears in the formal learning outcomes or objectives list. AI mentioned elsewhere in the syllabus does not count here."},
@@ -326,7 +351,7 @@ const DEFAULT_FIELDS = [
  {on:true,name:"Additional Required Materials",def:"List every subscription, software application, or other required material students must purchase or access — one item per line. Include: paid subscription services (e.g., Wall Street Journal, Bloomberg, Harvard Business Review, Capsim), specific software or digital tools students must obtain (e.g., Excel, Python, R, Tableau, SPSS; exclude standard university platforms like Canvas or CIS), and any other required items (e.g., financial calculator, lab kit, specialized equipment). Do not include textbooks or articles — those are captured in Reading Materials. Write 'None' if nothing additional is required."},
  {on:true,name:"Attendance Policy",def:"How attendance is tracked, whether it affects the grade, how many absences are allowed, and any notable exceptions process."}
 ];
-let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), ai_flag_defs: JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)), rows: [], queue: [] };
+let S = { fields: JSON.parse(JSON.stringify(DEFAULT_FIELDS)), ai_flag_defs: JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)), portrait_defs: JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_DEFS)), rows: [], queue: [] };
 let running = false, stopFlag = false, reextractSources = [];
 const _h = localStorage.getItem("sa_hiddenCols");
 let hiddenCols = new Set(_h ? JSON.parse(_h) : ["Department","Credit Hrs","Classification","Extracted"]);
@@ -336,6 +361,10 @@ const REMOVED_FIELDS = new Set(["Pedagogy","Classroom Policies & Conduct","Class
 function migrateAIFlagDefs(defs){
   const saved = new Map((defs||[]).map(d=>[d.key, d]));
   return DEFAULT_AI_FLAG_DEFS.map(df => saved.has(df.key) ? Object.assign({}, df, saved.get(df.key)) : JSON.parse(JSON.stringify(df)));
+}
+function migratePortraitDefs(defs){
+  const saved = new Map((defs||[]).map(d=>[d.key, d]));
+  return DEFAULT_PORTRAIT_DEFS.map(df => saved.has(df.key) ? Object.assign({}, df, saved.get(df.key)) : JSON.parse(JSON.stringify(df)));
 }
 function migrateFields(fields){
   const saved = new Map((fields||[]).filter(f=>!REMOVED_FIELDS.has(f.name)).map(f=>[f.name,f]));
@@ -362,7 +391,8 @@ function migrateRows(rows){
       for(const s of (arr||[])) if(!s.intensity) s.intensity = "Secondary";
     }
     if(r.flags) r.flags = normalizeFlags(r.flags);
-    if(r.ai_flags===undefined) r.ai_flags={};
+    if(r.ai_flags===undefined)    r.ai_flags={};
+    if(r.ai_portrait===undefined) r.ai_portrait={};
     if(r.classification===undefined) r.classification="";
     if(r.verified===undefined) r.verified=false;
   }
@@ -370,13 +400,13 @@ function migrateRows(rows){
 }
 function persist(){
   try{
-    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:3, fields:S.fields, ai_flag_defs:S.ai_flag_defs, rows:S.rows}));
+    localStorage.setItem("syllabusAnalyzer", JSON.stringify({version:3, fields:S.fields, ai_flag_defs:S.ai_flag_defs, portrait_defs:S.portrait_defs, rows:S.rows}));
     document.getElementById("storageWarn").style.display = "none";
   }catch(e){
     document.getElementById("storageWarn").style.display = "block";
   }
 }
-function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
+function restore(){ try{ const d = JSON.parse(localStorage.getItem("syllabusAnalyzer")); if(d){ S.fields = migrateFields(d.fields)||S.fields; S.ai_flag_defs = migrateAIFlagDefs(d.ai_flag_defs)||S.ai_flag_defs; S.portrait_defs = migratePortraitDefs(d.portrait_defs)||S.portrait_defs; S.rows = migrateRows(d.rows||[]); } }catch(e){} }
 const esc = s => String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const normalizeFlags = arr => (Array.isArray(arr)?arr:[]).map(f=>typeof f==='string'?f:(f.field||f.name||Object.keys(f)[0]||String(f)));
@@ -399,7 +429,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if(b.dataset.tab==="skills") renderSkills();
   if(b.dataset.tab==="dashboard") renderDashboard();
   if(b.dataset.tab==="coverage") renderCoverage();
-  if(b.dataset.tab==="fields"){ renderFields(); renderAIFlagDefs(); }
+  if(b.dataset.tab==="fields"){ renderFields(); renderAIFlagDefs(); renderPortraitDefs(); }
 });
 
 /* ---------- upload & queue ---------- */
@@ -473,10 +503,13 @@ function buildSystemPrompt(){
   const activeFlags = S.ai_flag_defs.filter(f=>f.on);
   const flagBlock = activeFlags.length ? `\n\nAlso assess these AI-related flags. For each, answer exactly "Yes", "No", or "not stated" (use "not stated" only when the syllabus is completely silent on the topic — not for a clear No). Include a brief evidence quote or paraphrase for Yes answers; for No answers, evidence is optional:\n${activeFlags.map(f=>`- "${f.key}": ${f.def}`).join("\n")}` : "";
   const flagShape = activeFlags.length ? `,"ai_flags":{${activeFlags.map(f=>`"${f.key}":{"value":"Yes|No|not stated","evidence":""}`).join(",")}}` : `,"ai_flags":{}`;
+  const activePortrait = S.portrait_defs.filter(f=>f.on);
+  const portraitBlock = activePortrait.length ? `\n\nAlso rate these AI Portrait integration categories using exactly one of: "Not present", "Low", "Medium", "High".\nScale: Not present = no evidence; Low = brief mention or one small assignment; Medium = several sessions/assignments OR in a stated learning outcome; High = recurring thread with multiple graded assessments, explicitly assessed.\nIMPORTANT: a boilerplate AI policy statement alone (a one-line prohibition or permission) can never score above "Low" in any category.\nFor each rating include: level (from the four values above), evidence (brief quote or paraphrase + where it appears), confidence ("high" if evidence is clear, "medium" if inferring, "low" if genuinely uncertain):\n${activePortrait.map(f=>`- "${f.key}": ${f.def}`).join("\n")}` : "";
+  const portraitShape = activePortrait.length ? `,"ai_portrait":{${activePortrait.map(f=>`"${f.key}":{"level":"Not present|Low|Medium|High","evidence":"","confidence":"high|medium|low"}`).join(",")}}` : `,"ai_portrait":{}`;
   return `You are extracting structured data from a university course syllabus for the David Eccles School of Business curriculum database.
 
 Extract the following custom fields. Follow each definition exactly:
-${fieldLines}${flagBlock}
+${fieldLines}${flagBlock}${portraitBlock}
 
 Also extract these standard items:
 - course_number (e.g. "ACCTG 3100"), course_title (the full name of the course, e.g. "Financial Accounting"), semester, year, instructor name — shared across all sections.
@@ -496,7 +529,7 @@ Rules:
 - Base everything strictly on the document.
 
 Return ONLY valid JSON, no markdown fences, in this exact shape:
-{"sections":[{"course_number":"","course_title":"","credit_hours":"","section":"","semester":"","year":"","instructor":"","meeting_pattern":"","location":"","fields":{${active.map(f=>`"${f.name}":""`).join(",")}},"durable_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"nace_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"blooms_levels":[],"confidence_flags":[]${flagShape}}]}`;
+{"sections":[{"course_number":"","course_title":"","credit_hours":"","section":"","semester":"","year":"","instructor":"","meeting_pattern":"","location":"","fields":{${active.map(f=>`"${f.name}":""`).join(",")}},"durable_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"nace_skills":[{"skill":"","intensity":"Primary|Secondary|Incidental","evidence":""}],"blooms_levels":[],"confidence_flags":[]${flagShape}${portraitShape}}]}`;
 }
 
 function buildHint(q){
@@ -579,6 +612,7 @@ document.getElementById("runBtn").onclick = async () => {
           blooms: Array.isArray(s.blooms_levels) ? s.blooms_levels.filter(b=>BLOOM_LEVELS.includes(b)) : [],
           flags: normalizeFlags(s.confidence_flags),
           ai_flags: (s.ai_flags && typeof s.ai_flags === 'object') ? s.ai_flags : {},
+          ai_portrait: (s.ai_portrait && typeof s.ai_portrait === 'object') ? s.ai_portrait : {},
           classification: "", verified: false,
           extractedAt: new Date().toISOString()
         });
@@ -787,6 +821,7 @@ document.getElementById("reextractFileInput").onchange = async (e) => {
           blooms: Array.isArray(s.blooms_levels)?s.blooms_levels.filter(b=>BLOOM_LEVELS.includes(b)):[],
           flags: normalizeFlags(s.confidence_flags),
           ai_flags: (s.ai_flags && typeof s.ai_flags === 'object') ? s.ai_flags : {},
+          ai_portrait: (s.ai_portrait && typeof s.ai_portrait === 'object') ? s.ai_portrait : {},
           classification: "", verified: false,
           extractedAt: new Date().toISOString()
         });
@@ -853,6 +888,43 @@ function openDetail(r){
       <span style="display:block;color:#888;margin-top:2px">Rule: no policy AND no AI in outcomes AND no AI tools required, OR prohibition is primary. Save this row after editing flags to recompute.</span>
     </div>`;
   }
+  const activePortrait = S.portrait_defs.filter(f=>f.on);
+  if(activePortrait.length){
+    h += `<label style="margin-top:16px;border-top:1px solid #eee;padding-top:12px;display:block">AI Portrait Integration Ratings</label>`;
+    const portraitVals = r.ai_portrait||{};
+    for(const pd of activePortrait){
+      const entry = portraitVals[pd.key]||{};
+      const level = entry.level||"not analyzed";
+      const ev    = entry.evidence||"";
+      const conf  = entry.confidence||"";
+      const levelCss = level==="High"?"portrait-high":level==="Medium"?"portrait-medium":level==="Low"?"portrait-low":level==="Not present"?"portrait-np":"portrait-na";
+      h += `<div style="margin-bottom:8px;padding:8px 10px;background:#f9f9f9;border-radius:4px;border:1px solid #eee">
+        <div style="font-weight:600;font-size:12px;margin-bottom:6px">${esc(pd.name)}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;margin-bottom:4px">
+          <div>
+            <div style="font-size:11px;color:#666;margin-bottom:2px">Integration level</div>
+            <select data-portrait-level="${esc(pd.key)}" class="${levelCss}" style="border:1px solid #ccc;border-radius:4px;padding:3px 8px;font-size:13px">
+              <option value="not analyzed"${level==="not analyzed"?" selected":""}>Not analyzed</option>
+              <option value="Not present"${level==="Not present"?" selected":""}>Not present</option>
+              <option value="Low"${level==="Low"?" selected":""}>Low (~20%)</option>
+              <option value="Medium"${level==="Medium"?" selected":""}>Medium (~40%)</option>
+              <option value="High"${level==="High"?" selected":""}>High (~60%+)</option>
+            </select>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#666;margin-bottom:2px">AI confidence</div>
+            <select data-portrait-conf="${esc(pd.key)}" style="border:1px solid #ccc;border-radius:4px;padding:3px 8px;font-size:13px">
+              <option value=""${conf===""?" selected":""}>—</option>
+              <option value="high"${conf==="high"?" selected":""}>High — clear evidence</option>
+              <option value="medium"${conf==="medium"?" selected":""}>Medium — inferring</option>
+              <option value="low"${conf==="low"?" selected":""}>Low — spot-check this</option>
+            </select>
+          </div>
+        </div>
+        <input data-portrait-ev="${esc(pd.key)}" value="${esc(ev)}" placeholder="Evidence (quote or paraphrase + where it appears in the syllabus)…">
+      </div>`;
+    }
+  }
   document.getElementById("detailBody").innerHTML = h;
   document.getElementById("detailBody").addEventListener("input",  () => { dirtyDetail = true; }, { once: false });
   document.getElementById("detailBody").addEventListener("change", () => { dirtyDetail = true; }, { once: false });
@@ -879,6 +951,14 @@ document.getElementById("detailSave").onclick = () => {
     newAiFlags[key] = { value: sel.value, evidence: evEl ? evEl.value.trim() : "" };
   });
   if(Object.keys(newAiFlags).length) editing.ai_flags = newAiFlags;
+  const newPortrait = {};
+  box.querySelectorAll("[data-portrait-level]").forEach(sel => {
+    const key   = sel.dataset.portraitLevel;
+    const evEl  = box.querySelector(`[data-portrait-ev="${key}"]`);
+    const confEl= box.querySelector(`[data-portrait-conf="${key}"]`);
+    newPortrait[key] = { level: sel.value, evidence: evEl?evEl.value.trim():"", confidence: confEl?confEl.value:"" };
+  });
+  if(Object.keys(newPortrait).length) editing.ai_portrait = newPortrait;
   dirtyDetail = false;
   persist(); renderResults();
   document.getElementById("detailModal").style.display = "none";
@@ -918,7 +998,7 @@ document.getElementById("detailReextractInput").onchange = async e => {
         skills:Array.isArray(s.durable_skills)?s.durable_skills.filter(k=>k&&k.skill):[],
         nace_skills:Array.isArray(s.nace_skills)?s.nace_skills.filter(k=>k&&k.skill):[],
         blooms:Array.isArray(s.blooms_levels)?s.blooms_levels.filter(b=>BLOOM_LEVELS.includes(b)):[],
-        flags:normalizeFlags(s.confidence_flags), ai_flags:(s.ai_flags && typeof s.ai_flags==='object')?s.ai_flags:{}, classification:"", verified:false, extractedAt:new Date().toISOString() });
+        flags:normalizeFlags(s.confidence_flags), ai_flags:(s.ai_flags && typeof s.ai_flags==='object')?s.ai_flags:{}, ai_portrait:(s.ai_portrait && typeof s.ai_portrait==='object')?s.ai_portrait:{}, classification:"", verified:false, extractedAt:new Date().toISOString() });
     }
     persist();
     document.getElementById("detailModal").style.display = "none";
@@ -1083,6 +1163,26 @@ function renderAIFlagDefs(){
 document.getElementById("resetAIFlagsBtn").onclick = () => {
   if(confirm("Restore default AI flag definitions? Your edits to the definitions will be lost (existing row data is unaffected).")){
     S.ai_flag_defs = JSON.parse(JSON.stringify(DEFAULT_AI_FLAG_DEFS)); persist(); renderAIFlagDefs();
+  }
+};
+
+function renderPortraitDefs(){
+  const tb = document.querySelector("#portraitDefsTable tbody"); tb.innerHTML="";
+  S.portrait_defs.forEach((f)=>{
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input type="checkbox" ${f.on?"checked":""}></td>
+      <td style="font-size:13px;font-weight:500">${esc(f.name)}</td>
+      <td><textarea class="field-def" style="min-height:54px;width:100%;resize:vertical">${esc(f.def)}</textarea></td>`;
+    const chk  = tr.querySelector("input[type=checkbox]");
+    const defI = tr.querySelector("textarea");
+    chk.onchange  = () => { f.on  = chk.checked;      persist(); };
+    defI.onchange = () => { f.def = defI.value.trim(); persist(); };
+    tb.appendChild(tr);
+  });
+}
+document.getElementById("resetPortraitBtn").onclick = () => {
+  if(confirm("Restore default Portrait definition text? Your edits will be lost (existing row data is unaffected).")){
+    S.portrait_defs = JSON.parse(JSON.stringify(DEFAULT_PORTRAIT_DEFS)); persist(); renderPortraitDefs();
   }
 };
 
@@ -1595,7 +1695,7 @@ document.getElementById("wipeBtn").onclick = () => {
 restore();
 document.getElementById("apiKey").value = localStorage.getItem("sa_apiKey")||"";
 document.getElementById("modelSelect").value = localStorage.getItem("sa_model")||"claude-sonnet-4-6";
-renderQueue(); renderFields(); renderAIFlagDefs(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); updateApiNudge();
+renderQueue(); renderFields(); renderAIFlagDefs(); renderPortraitDefs(); renderResults(); renderSkills(); renderDashboard(); renderCoverage(); updateApiNudge();
 </script>
 </body>
 </html>
