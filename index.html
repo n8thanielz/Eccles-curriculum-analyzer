@@ -201,6 +201,16 @@
     <div id="bloomsBar" style="display:flex;gap:8px;align-items:flex-end;height:120px;padding:0 4px"></div>
     <div id="bloomsLabels" style="display:flex;gap:8px;margin-top:4px;font-size:11px;color:#555"></div>
   </div>
+  <div class="card" id="dashAICard" style="margin-top:14px">
+    <h2 style="margin-bottom:6px">AI Portrait Integration</h2>
+    <p class="small" style="margin-bottom:12px">Distribution of integration levels per AI competency category across all filtered courses. Hover a bar segment for exact counts.</p>
+    <div id="dashAISnap"></div>
+  </div>
+  <div class="card" id="dashEngCard" style="margin-top:14px">
+    <h2 style="margin-bottom:6px">Engagement Activity Presence</h2>
+    <p class="small" style="margin-bottom:12px">% of unique courses with any evidence of each activity type, sorted by frequency.</p>
+    <div id="dashEngSnap"></div>
+  </div>
 </div>
 
 <div class="tab" id="tab-coverage">
@@ -1778,6 +1788,26 @@ function renderDashboard(){
   const coursesWithAnySkill = new Set(rows.filter(r=>(r[rowField]||[]).length>0).map(r=>r.course)).size;
   const pctCoverage = uniqueCourses.size ? Math.round(100*coursesWithAnySkill/uniqueCourses.size) : 0;
 
+  // AI summary stats for stat row
+  const _dashAIFlags = S.ai_flag_defs.filter(f=>f.on);
+  let _aiExtraCards = [];
+  if(_dashAIFlags.length && uniqueCourses.size){
+    const _FR = {"yes":3,"no":2,"not stated":1};
+    const _aiCM = new Map();
+    for(const r of rows){
+      if(!_aiCM.has(r.course)) _aiCM.set(r.course,{});
+      const _cm = _aiCM.get(r.course);
+      for(const f of _dashAIFlags){
+        const v=(((r.ai_flags||{})[f.key]||{}).value||"not stated").toLowerCase();
+        const ex=(_cm[f.key]||"not stated").toLowerCase();
+        if((_FR[v]||0)>(_FR[ex]||0)) _cm[f.key]=v;
+      }
+    }
+    const _tot = _aiCM.size;
+    const _withPol = [..._aiCM.values()].filter(m=>(m.ai_policy_stated||"").toLowerCase()==="yes").length;
+    const _behind  = [..._aiCM.entries()].filter(([,fl])=>isAIBehind({ai_flags:Object.fromEntries(Object.entries(fl).map(([k,v])=>[k,{value:v}]))})).length;
+    _aiExtraCards = [["Have AI Policy", Math.round(100*_withPol/_tot)+"%"], ["AI Behind", _behind]];
+  }
   document.getElementById("dashStat").innerHTML = [
     ["Unique Courses", uniqueCourses.size],
     ["Total Sections", rows.length],
@@ -1785,6 +1815,7 @@ function renderDashboard(){
     ["Semesters", uniqueSems.size],
     ["Skill Coverage", pctCoverage+"%"],
     ["Avg Skills / Course", avgSkills],
+    ..._aiExtraCards,
   ].map(([lbl,num])=>`<div class="stat-card"><div class="num">${num}</div><div class="lbl">${lbl}</div></div>`).join("");
 
   // Heatmap: dept × skill
@@ -1834,6 +1865,67 @@ function renderDashboard(){
     return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%"><div style="width:100%;height:${h}%;background:${bloomColors[i]};border-radius:3px 3px 0 0" title="${b}: ${bloomCounts[b]} course(s)"></div></div>`;
   }).join("");
   document.getElementById("bloomsLabels").innerHTML = BLOOM_LEVELS.map((b,i)=>`<div style="flex:1;text-align:center;font-size:11px;color:#555">${b}<br><strong>${bloomCounts[b]}</strong></div>`).join("");
+
+  // AI Portrait snapshot
+  const _repPortrait = S.portrait_defs.filter(f=>f.on);
+  const _dashAICard = document.getElementById("dashAICard");
+  const _dashAISnap = document.getElementById("dashAISnap");
+  if(!_repPortrait.length){ _dashAICard.style.display="none"; }
+  else{
+    _dashAICard.style.display="";
+    const _PR = {"high":4,"medium":3,"low":2,"not present":1,"":0};
+    const _portMap = new Map();
+    for(const r of rows){
+      if(!_portMap.has(r.course)) _portMap.set(r.course,{});
+      const _cm = _portMap.get(r.course);
+      for(const f of _repPortrait){
+        const v=(((r.ai_portrait||{})[f.key]||{}).level||"").toLowerCase();
+        const ex=(_cm[f.key]||"").toLowerCase();
+        if((_PR[v]||0)>(_PR[ex]||0)) _cm[f.key]=v;
+      }
+    }
+    const _pTot = _portMap.size||1;
+    const _pLvls = ["high","medium","low","not present"];
+    const _pClrs = {high:"#2e7d32",medium:"#8bc34a",low:"#c8e6c9","not present":"#ececec"};
+    const _pLbls = {high:"High",medium:"Medium",low:"Low","not present":"Not present"};
+    _dashAISnap.innerHTML = !_portMap.size
+      ? `<p class="small" style="color:#888">No portrait data yet. Extract syllabi to populate.</p>`
+      : `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px">`
+        + _repPortrait.map(f=>{
+            const vals=[..._portMap.values()].map(m=>(m[f.key]||"not present").toLowerCase());
+            const cnts={high:0,medium:0,low:0,"not present":0}; for(const v of vals) if(cnts[v]!==undefined) cnts[v]++;
+            const bars=_pLvls.map(lv=>{ const pct=Math.round(100*cnts[lv]/_pTot); if(!pct) return ""; return `<div title="${_pLbls[lv]}: ${cnts[lv]} course(s) (${pct}%)" style="flex:${cnts[lv]};background:${_pClrs[lv]};min-width:4px;display:flex;align-items:center;justify-content:center;font-size:10px;color:${lv==="high"||lv==="medium"?"#fff":"#666"};overflow:hidden;padding:0 3px">${pct>=14?pct+"%":""}</div>`; }).join("");
+            const lgnd=_pLvls.filter(lv=>cnts[lv]>0).map(lv=>`<span style="font-size:10px;color:#666"><span style="display:inline-block;width:8px;height:8px;background:${_pClrs[lv]};border-radius:2px;margin-right:3px;vertical-align:middle"></span>${_pLbls[lv]}: ${cnts[lv]}</span>`).join("  ");
+            return `<div><div style="font-size:12px;font-weight:600;color:#333;margin-bottom:5px">${esc(f.name)}</div><div style="display:flex;height:22px;border-radius:4px;overflow:hidden;border:1px solid #ddd">${bars||`<div style="flex:1;background:#ececec"></div>`}</div><div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:6px">${lgnd}</div></div>`;
+          }).join("")
+        + `</div>`;
+  }
+
+  // Engagement snapshot
+  const _repEngD = S.engagement_defs.filter(f=>f.on);
+  const _dashEngCard = document.getElementById("dashEngCard");
+  const _dashEngSnap = document.getElementById("dashEngSnap");
+  if(!_repEngD.length){ _dashEngCard.style.display="none"; }
+  else{
+    _dashEngCard.style.display="";
+    const _ER = {"primary":4,"secondary":3,"incidental":2,"not present":1,"":0};
+    const _engMap = new Map();
+    for(const r of rows){
+      if(!_engMap.has(r.course)) _engMap.set(r.course,{});
+      const _cm = _engMap.get(r.course);
+      for(const f of _repEngD){
+        const v=(((r.engagement||{})[f.key]||{}).intensity||"").toLowerCase();
+        const ex=(_cm[f.key]||"").toLowerCase();
+        if((_ER[v]||0)>(_ER[ex]||0)) _cm[f.key]=v;
+      }
+    }
+    const _actData = _repEngD.map(f=>{ const p=[..._engMap.values()].filter(m=>{ const v=m[f.key]||""; return v&&v!=="not present"; }).length; return {f,p,pct:_engMap.size?Math.round(100*p/_engMap.size):0}; }).sort((a,b)=>b.pct-a.pct);
+    _dashEngSnap.innerHTML = !_engMap.size
+      ? `<p class="small" style="color:#888">No engagement data yet. Extract syllabi to populate.</p>`
+      : `<div style="display:flex;flex-direction:column;gap:8px">`
+        + _actData.map(({f,p,pct})=>`<div style="display:flex;align-items:center;gap:10px"><div style="width:210px;font-size:12px;color:#444;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(f.name)}">${esc(f.name)}</div><div style="flex:1;background:#f0f0f0;border-radius:3px;height:18px"><div style="width:${pct}%;height:18px;background:${pct>=50?"#4caf50":pct>=25?"#8bc34a":"#c8e6c9"};border-radius:3px;min-width:${pct>0?3:0}px"></div></div><div style="width:62px;font-size:12px;color:#555;text-align:right">${pct}% <span style="color:#bbb;font-size:11px">(${p})</span></div></div>`).join("")
+        + `</div>`;
+  }
 }
 document.getElementById("dashSkillView").onchange = renderDashboard;
 document.getElementById("dashSemFilter").onchange = renderDashboard;
